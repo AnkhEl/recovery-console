@@ -2,7 +2,7 @@ import type {
   ActivityEvent,
   Coordinates,
   InferredConnection,
-  LocationReport,
+  ConfirmedDeviceReport,
   Outage,
   ResponseUnitReport,
   ResponseUnitState,
@@ -462,7 +462,7 @@ const report = (
   second: number,
   speedKmh: number,
   headingDegrees: number,
-): LocationReport => ({
+): ConfirmedDeviceReport => ({
   id,
   incidentId: INCIDENT.id,
   deviceTimestamp: displayTimestamp(second),
@@ -570,7 +570,7 @@ export class CoordinatedIncidentSource {
         this.graph.nodes.get(vehicleEdge.to)!,
       );
     }
-    const confirmedReports: LocationReport[] = [];
+    const confirmedReports: ConfirmedDeviceReport[] = [];
     const inferredConnections: InferredConnection[] = [];
     const observations: UnitObservation[] = [];
     const mobileObservations: MobileObservation[] = [];

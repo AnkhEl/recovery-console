@@ -1,6 +1,5 @@
 export type Coordinates = readonly [longitude: number, latitude: number];
 export type ConnectivityState = "connected" | "signal_lost";
-export type ReportKind = "confirmed_device_report" | "estimate";
 export interface Incident {
   id: string;
   title: string;
@@ -9,19 +8,50 @@ export interface Incident {
   openedAt: string;
   source: "simulator";
 }
-export interface LocationReport {
+/**
+ * A position a tracking device actually produced. Only this type carries a
+ * device timestamp and a server receipt timestamp, and only this type may be
+ * drawn or described as a GPS report.
+ */
+export interface ConfirmedDeviceReport {
+  kind: "confirmed_device_report";
   id: string;
   incidentId: string;
+  /** When the device produced the report. */
   deviceTimestamp: string;
+  /** When the server received the report. */
   serverReceiptTimestamp: string;
   coordinates: Coordinates;
   accuracyMetres: number;
   headingDegrees: number;
   speedKmh: number;
   connectivity: ConnectivityState;
-  kind: ReportKind;
 }
-export interface ResponseUnitReport extends LocationReport {
+/**
+ * A position the system calculated, never one a device reported. It has no
+ * device or receipt timestamp, so it cannot pass where a GPS report is needed.
+ */
+export interface PositionEstimate {
+  kind: "estimate";
+  id: string;
+  incidentId: string;
+  /** When the estimate was calculated. */
+  estimatedAt: string;
+  /** How it was calculated, shown to the operator (e.g. "dead reckoning"). */
+  method: string;
+  /** The confirmed device reports the estimate was derived from. */
+  basisReportIds: readonly string[];
+  coordinates: Coordinates;
+  /** Radius of the uncertainty area around the estimate. */
+  uncertaintyMetres: number;
+}
+/** Any vehicle position shown to an operator; switch on `kind` before use. */
+export type PositionEvidence = ConfirmedDeviceReport | PositionEstimate;
+export const isConfirmedDeviceReport = (
+  evidence: PositionEvidence,
+): evidence is ConfirmedDeviceReport =>
+  evidence.kind === "confirmed_device_report";
+export interface ResponseUnitReport extends ConfirmedDeviceReport {
   unitId: string;
   unitName: string;
 }
@@ -69,9 +99,9 @@ export interface ScenarioSnapshot {
   displayTimestamp: string;
   reportAgeSeconds: number;
   connectivity: ConnectivityState;
-  lastConfirmedReport: LocationReport;
+  lastConfirmedReport: ConfirmedDeviceReport;
   units: ResponseUnitState[];
-  confirmedReports: LocationReport[];
+  confirmedReports: ConfirmedDeviceReport[];
   inferredConnections: InferredConnection[];
 }
 export interface IncidentDataSource {

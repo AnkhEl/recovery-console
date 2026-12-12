@@ -3,7 +3,7 @@ import type {
   Incident,
   IncidentDataSource,
   InferredConnection,
-  LocationReport,
+  ConfirmedDeviceReport,
   Outage,
   ResponseUnitReport,
   ResponseUnitState,
@@ -116,7 +116,10 @@ export function reportTimesThrough(
 export function displayTimestamp(second: number): string {
   return new Date(Date.parse(INCIDENT.openedAt) + second * 1000).toISOString();
 }
-export function deviceReport(route: Route, second: number): LocationReport {
+export function deviceReport(
+  route: Route,
+  second: number,
+): ConfirmedDeviceReport {
   return {
     id: `vehicle-${second}`,
     incidentId: INCIDENT.id,
