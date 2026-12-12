@@ -1,0 +1,222 @@
+// Simulator feed: the first data adapter. It drives the pure simulator in
+// packages/core and posts what it produces to the ingestion API, exactly as a
+// tracker adapter or the field app would. All data is labelled simulated.
+//
+//   npm run feed:simulator -- --token rc_... [--server URL] [--seed 2] [--speed 1]
+//
+// Orders that operators issue on the incident are read from the live stream
+// and applied to the simulated units, so the demo responds to real decisions.
+import { readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import {
+  CoordinatedIncidentSource,
+  CoordinationGraph,
+  type Order,
+  type ScenarioRun,
+} from "@recovery-console/core/coordination";
+import type { IncidentEvent } from "@recovery-console/core/incident/events";
+import { DURATION, PLANNED_OUTAGE } from "@recovery-console/core/scenario";
+
+const { values } = parseArgs({
+  options: {
+    server: { type: "string", default: "http://127.0.0.1:4000" },
+    token: { type: "string" },
+    seed: { type: "string", default: "2" },
+    speed: { type: "string", default: "1" },
+  },
+});
+if (!values.token) throw new Error("--token is required (see npm run seed)");
+const server = values.server.replace(/\/$/, "");
+const speed = Math.max(0.1, Number(values.speed));
+const headers = {
+  authorization: `Bearer ${values.token}`,
+  "content-type": "application/json",
+};
+
+async function post(
+  path: string,
+  body: unknown,
+): Promise<{ incidentId?: string }> {
+  const response = await fetch(`${server}${path}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!response.ok)
+    throw new Error(`${path} → ${response.status} ${await response.text()}`);
+  return (await response.json()) as { incidentId?: string };
+}
+
+const graph = new CoordinationGraph(
+  JSON.parse(
+    readFileSync(
+      new URL("../../../web/public/coordination-graph.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+);
+const source = new CoordinatedIncidentSource(graph);
+const run: ScenarioRun = {
+  id: "live-feed",
+  name: "Live simulator feed",
+  seed: Number(values.seed),
+  actions: [],
+  outages: [PLANNED_OUTAGE],
+};
+
+const opened = await post("/v1/incidents", {
+  title: `Simulated vehicle recovery · seed ${run.seed}`,
+  vehicle: { label: "DEMO 042 GP", description: "White SUV (simulated)" },
+  expectedReportIntervalSeconds: 5 / speed,
+});
+const incidentId = opened.incidentId!;
+console.log(`Opened ${incidentId}`);
+
+const initial = source.snapshot(0, run);
+for (const unit of initial.units)
+  await post(`/v1/incidents/${incidentId}/events`, {
+    type: "unit.joined",
+    payload: { unitId: unit.unitId, name: `${unit.unitName} (simulated)` },
+  });
+
+// Operator orders → simulator actions, at the scenario second they arrive.
+let second = 0;
+const nearestObjective = ([lon, lat]: readonly [number, number]) =>
+  graph.objectives.reduce((best, objective) =>
+    Math.hypot(objective.coordinates[0] - lon, objective.coordinates[1] - lat) <
+    Math.hypot(best.coordinates[0] - lon, best.coordinates[1] - lat)
+      ? objective
+      : best,
+  );
+const stream = new WebSocket(
+  `${server.replace(/^http/, "ws")}/v1/incidents/${incidentId}/stream?token=${values.token}`,
+);
+stream.addEventListener("message", (message) => {
+  const data = JSON.parse(String(message.data)) as {
+    type: string;
+    event?: IncidentEvent;
+  };
+  const event = data.event;
+  if (data.type !== "event" || !event) return;
+  if (event.type === "order.issued") {
+    // A named junction the simulator knows wins; otherwise the nearest one.
+    const objective =
+      graph.objectives.find((o) => o.name === event.payload.objective.name) ??
+      nearestObjective(event.payload.objective.coordinates);
+    const kind: Order["kind"] = run.actions.some(
+      (action) => action.unitId === event.payload.unitId,
+    )
+      ? "retask"
+      : "assign";
+    run.actions.push({
+      id: event.payload.orderId,
+      second,
+      unitId: event.payload.unitId,
+      kind,
+      objectiveId: objective.id,
+    });
+    console.log(
+      `${second}s order ${kind} ${event.payload.unitId} → ${objective.name}`,
+    );
+  }
+  if (event.type === "order.cancelled") {
+    const order = run.actions.find(
+      (action) => action.id === event.payload.orderId,
+    );
+    if (order)
+      run.actions.push({
+        id: `${order.id}-release`,
+        second,
+        unitId: order.unitId,
+        kind: "release",
+      });
+  }
+});
+
+const posted = new Set<string>();
+const report = (r: {
+  coordinates: readonly [number, number];
+  accuracyMetres: number;
+  headingDegrees: number;
+  speedKmh: number;
+}) => ({
+  deviceTimestamp: new Date().toISOString(),
+  coordinates: r.coordinates,
+  accuracyMetres: r.accuracyMetres,
+  headingDegrees: Number.isFinite(r.headingDegrees)
+    ? ((r.headingDegrees % 360) + 360) % 360
+    : null,
+  speedKmh: r.speedKmh,
+});
+
+for (second = 0; second <= DURATION; second++) {
+  const view = source.snapshot(second, run);
+  const vehicle = view.lastConfirmedReport;
+  // Post only reports the simulated device actually produced; none in outages.
+  if (!posted.has(vehicle.id)) {
+    posted.add(vehicle.id);
+    await post(`/v1/incidents/${incidentId}/events`, {
+      type: "vehicle.device_report",
+      payload: { deviceId: "sim-tracker-042", ...report(vehicle) },
+    });
+  }
+  for (const unit of view.units) {
+    const current = unit.currentReport;
+    if (!current || posted.has(current.id)) continue;
+    posted.add(current.id);
+    await post(`/v1/incidents/${incidentId}/events`, {
+      type: "unit.device_report",
+      payload: {
+        deviceId: `sim-${unit.unitId}`,
+        unitId: unit.unitId,
+        ...report(current),
+      },
+    });
+  }
+  const sightings = [
+    ...view.observations.map((o) => ({
+      id: o.id,
+      unitId: o.unitId,
+      availableSecond: o.availableSecond,
+      observedSecond: o.observedSecond,
+      location: o.junction.coordinates,
+      uncertainty: 75,
+      description: `Posted at ${o.junction.name}: approximate approach (simulated)`,
+    })),
+    ...view.mobileObservations.flatMap((o) => {
+      const unit = view.units.find((u) => u.unitId === o.unitId);
+      return unit?.currentReport
+        ? [
+            {
+              id: o.id,
+              unitId: o.unitId,
+              availableSecond: o.availableSecond,
+              observedSecond: o.observedSecond,
+              location: unit.currentReport.coordinates,
+              uncertainty: 150,
+              description: `${o.encounterType === "oncoming" ? "Oncoming" : "Following"} on ${o.roadName}: approximate corridor (simulated)`,
+            },
+          ]
+        : [];
+    }),
+  ];
+  for (const sighting of sightings) {
+    if (sighting.availableSecond > second || posted.has(sighting.id)) continue;
+    posted.add(sighting.id);
+    const observedAgo = ((second - sighting.observedSecond) * 1000) / speed;
+    await post(`/v1/incidents/${incidentId}/events`, {
+      type: "sighting.reported",
+      payload: {
+        sightingId: sighting.id,
+        reporter: { kind: "unit", unitId: sighting.unitId },
+        observedAt: new Date(Date.now() - observedAgo).toISOString(),
+        approximateLocation: sighting.location,
+        uncertaintyMetres: sighting.uncertainty,
+        description: sighting.description,
+      },
+    });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 1000 / speed));
+}
+console.log("Simulation finished; incident left open for review.");
+stream.close();

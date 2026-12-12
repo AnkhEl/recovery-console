@@ -1,0 +1,22 @@
+# Local development database: PostgreSQL 17 with PostGIS.
+#   docker compose up -d db
+# Port 5433 avoids clashing with any PostgreSQL already on 5432.
+services:
+  db:
+    image: postgis/postgis:17-3.6
+    environment:
+      POSTGRES_USER: recovery
+      POSTGRES_PASSWORD: recovery-dev-only
+      POSTGRES_DB: recovery
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U recovery -d recovery"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:

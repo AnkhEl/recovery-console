@@ -1,0 +1,23 @@
+{
+  "name": "@recovery-console/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/main.ts",
+    "start": "tsx src/main.ts",
+    "migrate": "tsx src/migrate.ts",
+    "seed": "tsx src/seed.ts",
+    "feed:simulator": "tsx src/feeds/simulator.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "tsx": "^4.23.15"
+  },
+  "dependencies": {
+    "@fastify/websocket": "^11.3.8",
+    "fastify": "^5.12.9",
+    "pg": "^8.23.1"
+  }
+}

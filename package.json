@@ -7,18 +7,28 @@
     "dev": "npm run dev -w @recovery-console/web --",
     "build": "npm run build -w @recovery-console/web",
     "preview": "npm run preview -w @recovery-console/web --",
-    "typecheck": "tsc -p packages/core --noEmit && tsc -p apps/web --noEmit",
-    "check": "npm run format:check && npm run typecheck && node scripts/verify.mjs && npm test",
+    "typecheck": "tsc -p packages/core --noEmit && tsc -p apps/web --noEmit && tsc -p apps/server --noEmit",
+    "check": "npm run format:check && npm run lint && npm run typecheck && node scripts/verify.mjs && npm test",
     "test": "node --test tests/*.test.mjs",
-    "train:ranking": "node scripts/train-ranking.mjs",
-    "format": "prettier --write packages/core/src apps/web/src apps/web/index.html apps/web/vite.config.ts scripts tests package.json packages/core/package.json apps/web/package.json tsconfig.base.json packages/core/tsconfig.json apps/web/tsconfig.json",
-    "format:check": "prettier --check packages/core/src apps/web/src apps/web/index.html apps/web/vite.config.ts scripts tests package.json packages/core/package.json apps/web/package.json tsconfig.base.json packages/core/tsconfig.json apps/web/tsconfig.json"
+    "review": "node scripts/review.mjs",
+    "train:ranking": "node research/scripts/train-ranking.mjs",
+    "format": "prettier --write packages/core/src apps/web/src apps/server/src apps/server/package.json apps/server/tsconfig.json docker-compose.yml apps/web/index.html apps/web/vite.config.ts scripts research/scripts tests package.json packages/core/package.json apps/web/package.json tsconfig.base.json eslint.config.js packages/core/tsconfig.json apps/web/tsconfig.json",
+    "format:check": "prettier --check packages/core/src apps/web/src apps/server/src apps/server/package.json apps/server/tsconfig.json docker-compose.yml apps/web/index.html apps/web/vite.config.ts scripts research/scripts tests package.json packages/core/package.json apps/web/package.json tsconfig.base.json eslint.config.js packages/core/tsconfig.json apps/web/tsconfig.json",
+    "lint": "eslint .",
+    "server": "npm run dev -w @recovery-console/server",
+    "db": "docker compose up -d --wait db",
+    "feed:simulator": "npm run feed:simulator -w @recovery-console/server --"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "esbuild": "^0.25.12",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
     "playwright": "^1.63.0",
     "prettier": "^3.9.9",
-    "typescript": "^5.0.0"
+    "typescript": "^5.0.0",
+    "typescript-eslint": "^8.75.0"
   },
   "workspaces": [
     "packages/*",

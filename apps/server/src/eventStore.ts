@@ -1,0 +1,218 @@
+// Appends to and reads from incident logs. This is the only code that writes
+// incident_events; it assigns every server-owned field.
+import { EventEmitter } from "node:events";
+import { randomUUID } from "node:crypto";
+import type { IncidentEvent } from "@recovery-console/core/incident/events";
+import {
+  MAY_OPEN_INCIDENTS,
+  PERMITTED_EVENT_TYPES,
+  type AppendEventRequest,
+  type OpenIncidentRequest,
+} from "@recovery-console/core/incident/schemas";
+import type { Caller } from "./auth";
+import { transaction, type Database } from "./db";
+
+export class ForbiddenError extends Error {}
+export class NotFoundError extends Error {}
+export class InvalidEventError extends Error {}
+
+/** Device clocks drift; a report may claim to be at most this far ahead. */
+const MAX_DEVICE_CLOCK_AHEAD_MS = 5000;
+
+type EventRow = {
+  incident_id: string;
+  sequence: number;
+  event_id: string;
+  organisation_id: string;
+  type: IncidentEvent["type"];
+  recorded_at: Date;
+  actor: IncidentEvent["actor"];
+  source: string;
+  payload: IncidentEvent["payload"];
+};
+
+const toEvent = (row: EventRow) =>
+  ({
+    type: row.type,
+    eventId: row.event_id,
+    incidentId: row.incident_id,
+    organisationId: row.organisation_id,
+    sequence: row.sequence,
+    recordedAt: row.recorded_at.toISOString(),
+    actor: row.actor,
+    source: row.source,
+    payload: row.payload,
+  }) as IncidentEvent;
+
+/** A unit may only report, acknowledge or sight as itself. */
+function assertUnitActsAsItself(caller: Caller, request: AppendEventRequest) {
+  if (caller.actor.kind !== "unit") return;
+  const unitId = caller.actor.id;
+  const payload = request.payload as {
+    unitId?: string;
+    reporter?: { kind: string; unitId?: string };
+  };
+  if (request.type === "unit.device_report" && payload.unitId !== unitId)
+    throw new ForbiddenError("A unit may only report its own position");
+  if (
+    request.type === "sighting.reported" &&
+    (payload.reporter?.kind !== "unit" || payload.reporter.unitId !== unitId)
+  )
+    throw new ForbiddenError("A unit may only report sightings as itself");
+}
+
+export class EventStore {
+  /** Emits "event" with each appended IncidentEvent (single-process stream). */
+  readonly events = new EventEmitter();
+
+  constructor(private readonly db: Database) {
+    this.events.setMaxListeners(0);
+  }
+
+  async openIncident(caller: Caller, request: OpenIncidentRequest) {
+    if (!MAY_OPEN_INCIDENTS.includes(caller.actor.kind))
+      throw new ForbiddenError(`${caller.actor.kind} may not open incidents`);
+    const incidentId = `inc_${randomUUID()}`;
+    const event = await transaction(this.db, async (client) => {
+      await client.query(
+        `INSERT INTO incidents (id, organisation_id, title, opened_at)
+         VALUES ($1, $2, $3, now())`,
+        [incidentId, caller.organisationId, request.title],
+      );
+      return this.insert(client, caller, incidentId, {
+        type: "incident.opened",
+        payload: request,
+      });
+    });
+    this.events.emit("event", event);
+    return event;
+  }
+
+  async append(
+    caller: Caller,
+    incidentId: string,
+    request: AppendEventRequest,
+  ) {
+    if (!PERMITTED_EVENT_TYPES[caller.actor.kind].includes(request.type))
+      throw new ForbiddenError(
+        `${caller.actor.kind} may not append ${request.type}`,
+      );
+    assertUnitActsAsItself(caller, request);
+    if (
+      (request.type === "vehicle.device_report" ||
+        request.type === "unit.device_report") &&
+      Date.parse(request.payload.deviceTimestamp) >
+        Date.now() + MAX_DEVICE_CLOCK_AHEAD_MS
+    )
+      throw new InvalidEventError(
+        "deviceTimestamp is after the server received the report",
+      );
+    const event = await transaction(this.db, async (client) => {
+      const { rows } = await client.query<{ closed_at: Date | null }>(
+        `SELECT closed_at FROM incidents
+          WHERE id = $1 AND organisation_id = $2 FOR UPDATE`,
+        [incidentId, caller.organisationId],
+      );
+      // Another organisation's incident is indistinguishable from none.
+      if (!rows[0]) throw new NotFoundError("Incident not found");
+      if (rows[0].closed_at) throw new ForbiddenError("Incident is closed");
+      if (request.type === "incident.closed")
+        await client.query(
+          "UPDATE incidents SET closed_at = now() WHERE id = $1",
+          [incidentId],
+        );
+      return this.insert(client, caller, incidentId, request);
+    });
+    this.events.emit("event", event);
+    return event;
+  }
+
+  /** Events with sequence greater than `after`, oldest first. */
+  async list(caller: Caller, incidentId: string, after = 0) {
+    await this.assertVisible(caller, incidentId);
+    const { rows } = await this.db.query<EventRow>(
+      `SELECT * FROM incident_events
+        WHERE incident_id = $1 AND sequence > $2 ORDER BY sequence`,
+      [incidentId, after],
+    );
+    return rows.map(toEvent);
+  }
+
+  async listIncidents(caller: Caller) {
+    const { rows } = await this.db.query<{
+      id: string;
+      title: string;
+      opened_at: Date;
+      closed_at: Date | null;
+    }>(
+      `SELECT id, title, opened_at, closed_at FROM incidents
+        WHERE organisation_id = $1 ORDER BY opened_at DESC LIMIT 100`,
+      [caller.organisationId],
+    );
+    return rows.map((row) => ({
+      incidentId: row.id,
+      title: row.title,
+      openedAt: row.opened_at.toISOString(),
+      status: row.closed_at ? "closed" : "open",
+    }));
+  }
+
+  async assertVisible(caller: Caller, incidentId: string) {
+    const { rowCount } = await this.db.query(
+      "SELECT 1 FROM incidents WHERE id = $1 AND organisation_id = $2",
+      [incidentId, caller.organisationId],
+    );
+    if (!rowCount) throw new NotFoundError("Incident not found");
+  }
+
+  private async insert(
+    client: import("pg").PoolClient,
+    caller: Caller,
+    incidentId: string,
+    request: { type: IncidentEvent["type"]; payload: object },
+  ): Promise<IncidentEvent> {
+    const { rows } = await client.query<{ sequence: number; now: Date }>(
+      `UPDATE incidents SET last_sequence = last_sequence + 1
+        WHERE id = $1 RETURNING last_sequence AS sequence, now() AS now`,
+      [incidentId],
+    );
+    const { sequence, now } = rows[0];
+    const recordedAt = now.toISOString();
+    // The server, never the device, states when a report was received.
+    const isReport =
+      request.type === "vehicle.device_report" ||
+      request.type === "unit.device_report";
+    const payload = isReport
+      ? { ...request.payload, serverReceiptTimestamp: recordedAt }
+      : request.payload;
+    const location =
+      "coordinates" in payload
+        ? (payload.coordinates as [number, number])
+        : "approximateLocation" in payload
+          ? (payload.approximateLocation as [number, number])
+          : null;
+    const inserted = await client.query<EventRow>(
+      `INSERT INTO incident_events
+         (incident_id, sequence, event_id, organisation_id, type, recorded_at,
+          known_at, actor, source, payload, location)
+       VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9,
+         CASE WHEN $10::float8 IS NULL THEN NULL
+              ELSE ST_SetSRID(ST_MakePoint($10, $11), 4326)::geography END)
+       RETURNING *`,
+      [
+        incidentId,
+        sequence,
+        `evt_${randomUUID()}`,
+        caller.organisationId,
+        request.type,
+        recordedAt,
+        caller.actor,
+        caller.source,
+        payload,
+        location?.[0] ?? null,
+        location?.[1] ?? null,
+      ],
+    );
+    return toEvent(inserted.rows[0]);
+  }
+}

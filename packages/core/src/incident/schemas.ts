@@ -1,0 +1,116 @@
+// Validation for what clients may submit to an incident log. Server-assigned
+// fields (sequence, recordedAt, serverReceiptTimestamp, actor, source,
+// organisation) are deliberately absent: a client cannot set or forge them.
+import { z } from "zod";
+import type { Actor, IncidentEventType } from "./events";
+
+const isoTime = z.iso.datetime({ offset: true });
+const coordinates = z.tuple([
+  z.number().min(-180).max(180),
+  z.number().min(-90).max(90),
+]);
+const id = z.string().min(1).max(100);
+
+/** A device report as an adapter submits it: no receipt time. */
+const deviceReport = z.object({
+  deviceId: id,
+  deviceTimestamp: isoTime,
+  coordinates,
+  accuracyMetres: z.number().nonnegative(),
+  headingDegrees: z.number().min(0).lt(360).nullable(),
+  speedKmh: z.number().nonnegative().nullable(),
+});
+
+export const openIncidentRequest = z.object({
+  title: z.string().min(1).max(200),
+  vehicle: z.object({
+    label: z.string().min(1).max(100),
+    description: z.string().max(500),
+  }),
+  expectedReportIntervalSeconds: z.number().positive().max(3600),
+});
+export type OpenIncidentRequest = z.infer<typeof openIncidentRequest>;
+
+export const appendEventRequest = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("incident.closed"),
+    payload: z.object({ reason: z.string().min(1).max(500) }),
+  }),
+  z.object({ type: z.literal("vehicle.device_report"), payload: deviceReport }),
+  z.object({
+    type: z.literal("unit.joined"),
+    payload: z.object({ unitId: id, name: z.string().min(1).max(100) }),
+  }),
+  z.object({
+    type: z.literal("unit.device_report"),
+    payload: deviceReport.extend({ unitId: id }),
+  }),
+  z.object({
+    type: z.literal("order.issued"),
+    payload: z.object({
+      orderId: id,
+      unitId: id,
+      objective: z.object({ name: z.string().min(1).max(200), coordinates }),
+    }),
+  }),
+  z.object({
+    type: z.literal("order.acknowledged"),
+    payload: z.object({ orderId: id }),
+  }),
+  z.object({
+    type: z.literal("order.cancelled"),
+    payload: z.object({ orderId: id, reason: z.string().max(500) }),
+  }),
+  z.object({
+    type: z.literal("sighting.reported"),
+    payload: z.object({
+      sightingId: id,
+      reporter: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("unit"), unitId: id }),
+        z.object({ kind: z.literal("operator") }),
+        z.object({ kind: z.literal("public") }),
+      ]),
+      observedAt: isoTime,
+      approximateLocation: coordinates,
+      uncertaintyMetres: z.number().positive(),
+      description: z.string().min(1).max(500),
+    }),
+  }),
+  z.object({
+    type: z.literal("note.added"),
+    payload: z.object({ text: z.string().min(1).max(2000) }),
+  }),
+]);
+export type AppendEventRequest = z.infer<typeof appendEventRequest>;
+
+/**
+ * Which event types each kind of caller may append. Devices and adapters only
+ * report positions; decisions (orders, closing) belong to operators.
+ */
+export const PERMITTED_EVENT_TYPES: Record<
+  Actor["kind"],
+  readonly IncidentEventType[]
+> = {
+  device: ["vehicle.device_report", "unit.device_report"],
+  system: [
+    "vehicle.device_report",
+    "unit.device_report",
+    "unit.joined",
+    "sighting.reported",
+  ],
+  unit: ["unit.device_report", "order.acknowledged", "sighting.reported"],
+  operator: [
+    "incident.closed",
+    "unit.joined",
+    "order.issued",
+    "order.cancelled",
+    "sighting.reported",
+    "note.added",
+  ],
+};
+
+/** Who may open incidents: operators, and system adapters such as the simulator. */
+export const MAY_OPEN_INCIDENTS: readonly Actor["kind"][] = [
+  "operator",
+  "system",
+];

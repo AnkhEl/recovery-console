@@ -226,8 +226,13 @@ export function App() {
     }, 250);
     return () => {
       window.clearInterval(timer);
+      // A counter, not a DOM node: bumping it makes in-flight ticks stale.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       playbackGenerationRef.current++;
     };
+    // Playback reads its starting time once; depending on `time` would
+    // restart the timer on every tick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, rate]);
   useEffect(() => {
     if (playing && time >= DURATION) setPlaying(false);

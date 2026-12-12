@@ -21,9 +21,9 @@ const snapshot: Pick<ScenarioSnapshot, "lastConfirmedReport"> = {
 
 // An estimate has no device or receipt time to substitute for display time.
 // @ts-expect-error PositionEstimate has no deviceTimestamp
-estimate.deviceTimestamp;
+void estimate.deviceTimestamp;
 // @ts-expect-error PositionEstimate has no serverReceiptTimestamp
-estimate.serverReceiptTimestamp;
+void estimate.serverReceiptTimestamp;
 
 // Mixed evidence must be narrowed before it is treated as a device report.
 // @ts-expect-error PositionEvidence may be an estimate

@@ -1,0 +1,54 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      browser_reviews:
+        description: "Also run the Playwright browser reviews (about 20 minutes)"
+        type: boolean
+        default: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      # Server integration tests run against PostgreSQL with PostGIS.
+      db:
+        image: postgis/postgis:17-3.6
+        env:
+          POSTGRES_USER: recovery
+          POSTGRES_PASSWORD: recovery-dev-only
+          POSTGRES_DB: recovery
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U recovery -d recovery"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      # Formatting, lint, type checks, asset checks and unit tests.
+      - run: npm run check
+      - run: npm run build
+
+  browser-reviews:
+    # Slow and dependent on external map tile providers, so run on request only.
+    if: github.event_name == 'workflow_dispatch' && inputs.browser_reviews
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run review

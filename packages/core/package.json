@@ -7,5 +7,8 @@
     "./*": "./src/*.ts",
     "./data/*": "./src/data/*",
     "./generated/*": "./src/generated/*"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
   }
 }
