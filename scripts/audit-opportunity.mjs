@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 // Instrument an in-memory copy of the unchanged simulator. No diagnostic state
 // or hidden vehicle position is passed into the browser ranker.
-const original = readFileSync("src/coordination.ts", "utf8");
+const original = readFileSync("packages/core/src/coordination.ts", "utf8");
 const anchor = "          const objective = unit.objective;\n          if (";
 if (original.split(anchor).length !== 2)
   throw new Error("Observation-loop instrumentation anchor changed");
@@ -32,7 +32,7 @@ const instrumented = original.replace(
 const compiled = await build({
   stdin: {
     contents:
-      'export * from "./src/ranking.ts"; export * from "./src/coordination.ts";',
+      'export * from "./packages/core/src/ranking.ts"; export * from "./packages/core/src/coordination.ts";',
     resolveDir: process.cwd(),
     sourcefile: "diagnose-entry.ts",
   },
@@ -58,10 +58,10 @@ const engine = await import(
 if (engine.COORDINATION_SIMULATOR_VERSION !== "coordination-simulator-v1")
   throw new Error("Historical opportunity audit requires simulator v1");
 const graphFile = JSON.parse(
-  readFileSync("public/coordination-graph.json", "utf8"),
+  readFileSync("apps/web/public/coordination-graph.json", "utf8"),
 );
 const model = JSON.parse(
-  readFileSync("src/generated/ranking-model.v3.json", "utf8"),
+  readFileSync("packages/core/src/generated/ranking-model.v3.json", "utf8"),
 );
 // Frozen in reports/opportunity-audit.registration.md before this audit ran.
 const auditSeeds = Array.from({ length: 32 }, (_, index) => index + 401);

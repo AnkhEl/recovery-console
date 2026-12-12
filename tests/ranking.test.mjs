@@ -6,7 +6,7 @@ import { build } from "esbuild";
 const compiled = await build({
   stdin: {
     contents:
-      'export * from "./src/ranking.ts"; export * from "./src/coordination.ts"; export * from "./src/scenarioAnalysis.ts";',
+      'export * from "./packages/core/src/ranking.ts"; export * from "./packages/core/src/coordination.ts"; export * from "./packages/core/src/scenarioAnalysis.ts";',
     resolveDir: process.cwd(),
     sourcefile: "ranking-test-entry.ts",
   },
@@ -19,11 +19,11 @@ const engine = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`
 );
 const graph = new engine.CoordinationGraph(
-  JSON.parse(readFileSync("public/coordination-graph.json", "utf8")),
+  JSON.parse(readFileSync("apps/web/public/coordination-graph.json", "utf8")),
 );
 const source = new engine.CoordinatedIncidentSource(graph);
 const model = JSON.parse(
-  readFileSync("src/generated/ranking-model.v3.json", "utf8"),
+  readFileSync("packages/core/src/generated/ranking-model.v3.json", "utf8"),
 );
 const run = {
   id: "test",

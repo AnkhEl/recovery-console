@@ -81,7 +81,7 @@ def main():
         "rejected": rejected,
         "footprints": footprints,
     }
-    path = Path("src/data/sight-line-footprints.v1.json")
+    path = Path("packages/core/src/data/sight-line-footprints.v1.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(output, indent=2) + "\n")
     print(f"Wrote {len(footprints)} footprints; rejected {len(rejected)} ways")

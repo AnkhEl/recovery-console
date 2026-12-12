@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import * as Cesium from "cesium";
-import type { Coordinates } from "../model";
-import type { CoordinationSnapshot } from "../coordination";
-import { elapsed } from "../scenario";
-import { validUnitPosition } from "../unitPosition";
-import type { ProposalRoute } from "../coordinatedProposal";
+import type { Coordinates } from "@recovery-console/core/model";
+import type { CoordinationSnapshot } from "@recovery-console/core/coordination";
+import { elapsed } from "@recovery-console/core/scenario";
+import { validUnitPosition } from "@recovery-console/core/unitPosition";
+import type { ProposalRoute } from "@recovery-console/core/coordinatedProposal";
 import { changeViewAngle, followMovedTarget, pitchForMode } from "./mapCamera";
 import { directionArrowImage, screenDirectionRotation } from "./mapDirection";
 import { observeUsableImagery } from "./mapImageryReady";

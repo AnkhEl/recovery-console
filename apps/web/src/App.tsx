@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CesiumMap, type CameraRequest } from "./components/CesiumMap";
-import type { ActivityEvent, Coordinates, Outage } from "./model";
+import type {
+  ActivityEvent,
+  Coordinates,
+  Outage,
+} from "@recovery-console/core/model";
 import {
   COORDINATION_SIMULATOR_VERSION,
   CoordinatedIncidentSource,
@@ -8,20 +12,20 @@ import {
   type MobileFixture,
   type Order,
   type ScenarioRun,
-} from "./coordination";
-import { validUnitPosition } from "./unitPosition";
-import { sightLineDataset } from "./sightLines";
+} from "@recovery-console/core/coordination";
+import { validUnitPosition } from "@recovery-console/core/unitPosition";
+import { sightLineDataset } from "@recovery-console/core/sightLines";
 import {
   baselineAlternatives,
   createScenarioReview,
   revalidateScenarioReview,
   type ScenarioReview,
-} from "./scenarioAnalysis";
-import { teamCoverageView } from "./teamCoverage";
+} from "@recovery-console/core/scenarioAnalysis";
+import { teamCoverageView } from "@recovery-console/core/teamCoverage";
 import {
   coordinatedResponseProposal,
   type ProposalRoute,
-} from "./coordinatedProposal";
+} from "@recovery-console/core/coordinatedProposal";
 import {
   assessOperatorPlan,
   compareRunBasis,
@@ -33,7 +37,7 @@ import {
   plansInRun,
   type PlanDraft,
   type PlanReview,
-} from "./operatorPlan";
+} from "@recovery-console/core/operatorPlan";
 import {
   clock,
   displayTimestamp,
@@ -42,7 +46,7 @@ import {
   INCIDENT,
   INITIAL_UNITS,
   PLANNED_OUTAGE,
-} from "./scenario";
+} from "@recovery-console/core/scenario";
 
 function formatCoordinates(p: Coordinates) {
   return `${Math.abs(p[1]).toFixed(4)}° S, ${p[0].toFixed(4)}° E`;

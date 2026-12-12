@@ -6,7 +6,7 @@ import { build } from "esbuild";
 const compiled = await build({
   stdin: {
     contents:
-      'export * from "./src/coordination.ts"; export * from "./src/sightLines.ts";',
+      'export * from "./packages/core/src/coordination.ts"; export * from "./packages/core/src/sightLines.ts";',
     resolveDir: process.cwd(),
     sourcefile: "sight-lines-entry.ts",
   },
@@ -19,7 +19,7 @@ const engine = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`
 );
 const graphFile = JSON.parse(
-  readFileSync("public/coordination-graph.json", "utf8"),
+  readFileSync("apps/web/public/coordination-graph.json", "utf8"),
 );
 const graph = new engine.CoordinationGraph(graphFile);
 const scenario = {

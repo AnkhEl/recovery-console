@@ -6,7 +6,7 @@ import prettier from "prettier";
 const compiled = await build({
   stdin: {
     contents:
-      'export * from "./src/ranking.ts"; export * from "./src/coordination.ts";',
+      'export * from "./packages/core/src/ranking.ts"; export * from "./packages/core/src/coordination.ts";',
     resolveDir: process.cwd(),
     sourcefile: "ranking-entry.ts",
   },
@@ -19,7 +19,7 @@ const engine = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`
 );
 const graphFile = JSON.parse(
-  readFileSync("public/coordination-graph.json", "utf8"),
+  readFileSync("apps/web/public/coordination-graph.json", "utf8"),
 );
 const hash = (value) => {
   let result = 2166136261;
@@ -677,7 +677,7 @@ function inspectUpdateChanges(model) {
 
 if (process.argv.includes("--inspect-updates")) {
   const model = JSON.parse(
-    readFileSync("src/generated/ranking-model.v3.json", "utf8"),
+    readFileSync("packages/core/src/generated/ranking-model.v3.json", "utf8"),
   );
   console.log(JSON.stringify(inspectUpdateChanges(model), null, 2));
   process.exit(0);
@@ -836,10 +836,10 @@ const report = {
   },
   displayGate,
 };
-mkdirSync("src/generated", { recursive: true });
+mkdirSync("packages/core/src/generated", { recursive: true });
 mkdirSync("reports", { recursive: true });
 writeFileSync(
-  "src/generated/ranking-model.v3.json",
+  "packages/core/src/generated/ranking-model.v3.json",
   await prettier.format(JSON.stringify(model), { parser: "json" }),
 );
 writeFileSync(

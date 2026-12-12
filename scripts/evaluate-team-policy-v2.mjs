@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const compiled = await build({
   stdin: {
     contents:
-      'export * from "./src/coordination.ts"; export * from "./src/ranking.ts"; export * from "./src/teamCoverage.ts"; export * from "./src/scenario.ts";',
+      'export * from "./packages/core/src/coordination.ts"; export * from "./packages/core/src/ranking.ts"; export * from "./packages/core/src/teamCoverage.ts"; export * from "./packages/core/src/scenario.ts";',
     resolveDir: process.cwd(),
     sourcefile: "team-policy-v2-evaluation-entry.ts",
   },
@@ -19,7 +19,7 @@ const engine = await import(
 if (engine.COORDINATION_SIMULATOR_VERSION !== "coordination-simulator-v2")
   throw new Error("This registered study requires coordination-simulator-v2");
 const graphFile = JSON.parse(
-  readFileSync("public/coordination-graph.json", "utf8"),
+  readFileSync("apps/web/public/coordination-graph.json", "utf8"),
 );
 const hash = (value) => {
   let result = 2166136261;

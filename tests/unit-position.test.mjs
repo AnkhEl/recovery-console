@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 
 const compiled = await build({
-  entryPoints: ["src/unitPosition.ts"],
+  entryPoints: ["packages/core/src/unitPosition.ts"],
   bundle: true,
   platform: "node",
   format: "esm",

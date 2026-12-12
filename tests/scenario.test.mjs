@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { build } from "esbuild";
 const compiled = await build({
-  entryPoints: ["src/scenario.ts"],
+  entryPoints: ["packages/core/src/scenario.ts"],
   bundle: true,
   platform: "node",
   format: "esm",
@@ -13,7 +13,7 @@ const scenario = await import(
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`
 );
 const route = scenario.makeRoute(
-  JSON.parse(readFileSync("public/route.json", "utf8")).coordinates,
+  JSON.parse(readFileSync("apps/web/public/route.json", "utf8")).coordinates,
 );
 const source = new scenario.SimulatedIncidentSource(route);
 test("route geometry and replay reports are valid", () => {

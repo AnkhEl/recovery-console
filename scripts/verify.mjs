@@ -1,22 +1,24 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-assert(pkg.dependencies.cesium, "Cesium must be package-managed");
+const web = JSON.parse(readFileSync("apps/web/package.json", "utf8"));
+assert(web.dependencies.cesium, "Cesium must be package-managed");
 for (const file of [
-  "index.html",
-  "src/main.tsx",
-  "src/model.ts",
-  "src/scenario.ts",
-  "src/components/CesiumMap.tsx",
-  "public/route.json",
-  "vite.config.ts",
+  "apps/web/index.html",
+  "apps/web/src/main.tsx",
+  "apps/web/src/components/CesiumMap.tsx",
+  "apps/web/vite.config.ts",
+  "apps/web/public/route.json",
+  "apps/web/public/coordination-graph.json",
+  "packages/core/src/model.ts",
+  "packages/core/src/scenario.ts",
   "package-lock.json",
 ])
   assert(existsSync(file), `Missing ${file}`);
 assert(
-  JSON.parse(readFileSync("public/route.json", "utf8")).coordinates.length > 2,
+  JSON.parse(readFileSync("apps/web/public/route.json", "utf8")).coordinates
+    .length > 2,
 );
-assert(existsSync("public/CESIUM-LICENSE.md"));
-assert(existsSync("public/CESIUM-THIRD-PARTY.json"));
-assert(!existsSync("dist"));
+assert(existsSync("apps/web/public/CESIUM-LICENSE.md"));
+assert(existsSync("apps/web/public/CESIUM-THIRD-PARTY.json"));
+assert(!existsSync("dist") && !existsSync("apps/web/dist"));
 console.log("PASS: package-managed Cesium, source, route, and lockfile.");

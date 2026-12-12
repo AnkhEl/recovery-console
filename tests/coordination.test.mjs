@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 
 const compiled = await build({
-  entryPoints: ["src/coordination.ts"],
+  entryPoints: ["packages/core/src/coordination.ts"],
   bundle: true,
   platform: "node",
   format: "esm",
@@ -19,7 +19,7 @@ const {
   `data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString("base64")}`
 );
 const graphFile = JSON.parse(
-  readFileSync("public/coordination-graph.json", "utf8"),
+  readFileSync("apps/web/public/coordination-graph.json", "utf8"),
 );
 const graph = new CoordinationGraph(graphFile);
 const source = new CoordinatedIncidentSource(graph);

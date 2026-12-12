@@ -1,5 +1,5 @@
 import * as Cesium from "cesium";
-import type { Coordinates } from "../model";
+import type { Coordinates } from "@recovery-console/core/model";
 
 export const directionArrowImage = (color: string) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(

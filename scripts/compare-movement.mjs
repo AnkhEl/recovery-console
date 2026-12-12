@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const mode = process.argv[2];
 if (mode !== "baseline" && mode !== "compare")
   throw new Error("Use baseline before the movement change, then compare");
-const source = readFileSync("src/coordination.ts", "utf8");
+const source = readFileSync("packages/core/src/coordination.ts", "utf8");
 const anchor = "vehicle.edge = ranked[0]?.edge ?? null;";
 if (source.split(anchor).length !== 2)
   throw new Error("Vehicle branch trace anchor changed");
@@ -15,7 +15,7 @@ const instrumented = source.replace(
 );
 const compiled = await build({
   stdin: {
-    contents: 'export * from "./src/coordination.ts";',
+    contents: 'export * from "./packages/core/src/coordination.ts";',
     resolveDir: process.cwd(),
     sourcefile: "movement-entry.ts",
   },
@@ -45,7 +45,7 @@ const expectedVersion =
 if (engine.COORDINATION_SIMULATOR_VERSION !== expectedVersion)
   throw new Error(`Expected ${expectedVersion}`);
 const graph = new engine.CoordinationGraph(
-  JSON.parse(readFileSync("public/coordination-graph.json", "utf8")),
+  JSON.parse(readFileSync("apps/web/public/coordination-graph.json", "utf8")),
 );
 const sourceEngine = new engine.CoordinatedIncidentSource(graph);
 const seeds = [...Array.from({ length: 16 }, (_, index) => index + 1), 27, 42];

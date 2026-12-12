@@ -15,13 +15,15 @@ try {
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(url, { waitUntil: "domcontentloaded" });
   await page.getByRole("combobox", { name: "Unit 03 objective" }).waitFor();
-  const result = await page.evaluate(async () => {
-    const ranking = await import("/src/ranking.ts");
-    const simulation = await import("/src/coordination.ts");
+  // The dev server serves workspace packages outside the app root via /@fs/.
+  const core = `/@fs${new URL("../packages/core/src/", import.meta.url).pathname}`;
+  const result = await page.evaluate(async (core) => {
+    const ranking = await import(`${core}ranking.ts`);
+    const simulation = await import(`${core}coordination.ts`);
     const graphFile = await fetch("/coordination-graph.json").then((response) =>
       response.json(),
     );
-    const model = await fetch("/src/generated/ranking-model.v3.json").then(
+    const model = await fetch(`${core}generated/ranking-model.v3.json`).then(
       (response) => response.json(),
     );
     const graph = new simulation.CoordinationGraph(graphFile);
@@ -49,7 +51,7 @@ try {
           Number.isFinite(probability) && probability >= 0 && probability <= 1,
       ),
     };
-  });
+  }, core);
   assert.equal(result.version, "observation-ranker-v3");
   assert.equal(result.signalLost, true);
   assert.equal(result.lastConfirmedSecond, 55);
