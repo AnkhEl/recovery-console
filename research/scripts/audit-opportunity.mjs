@@ -323,7 +323,7 @@ function addSelection(group, policy, result) {
 }
 const summary = {
   study: "preregistered opportunity audit, not a model evaluation",
-  registration: "reports/opportunity-audit.registration.md",
+  registration: "research/reports/opportunity-audit.registration.md",
   seeds: auditSeeds,
   decisionSeconds,
   all: stratum(),
@@ -457,7 +457,7 @@ for (const group of [
     throw new Error("Candidate funnel is not monotone");
 }
 writeFileSync(
-  "reports/opportunity-audit.results.json",
+  "research/reports/opportunity-audit.results.json",
   `${JSON.stringify(summary, null, 2)}\n`,
 );
 console.log(

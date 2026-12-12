@@ -135,7 +135,7 @@ const output = {
 };
 const path =
   mode === "baseline"
-    ? "reports/movement-v3-baseline.json"
-    : "reports/movement-v4-results.json";
+    ? "research/reports/movement-v3-baseline.json"
+    : "research/reports/movement-v4-results.json";
 writeFileSync(path, JSON.stringify(output, null, 2) + "\n");
 console.log(`Wrote ${cases.length} cases to ${path}`);

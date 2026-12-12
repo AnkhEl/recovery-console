@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { reviewUrl } from "./lib/review.mjs";
 
-const url = process.argv[2] ?? "http://127.0.0.1:5173/?scenarioSeed=413";
+// Development-only seed override: this review depends on that scenario.
+const url = reviewUrl({ scenarioSeed: 413 });
 const browser = await chromium.launch({
   headless: true,
   args: ["--no-sandbox", "--use-gl=swiftshader", "--enable-webgl"],

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { waitForMapMode } from "./lib/review.mjs";
 
 const target = process.argv[2] ?? "http://127.0.0.1:5173/";
 const browser = await chromium.launch({
@@ -62,12 +63,7 @@ function assertPreserved(before, after, label) {
 
 try {
   await page.goto(target, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(
-    () =>
-      document.querySelector(".map-mode")?.textContent?.trim() === "STREET MAP",
-    null,
-    { timeout: 35000 },
-  );
+  await waitForMapMode(page);
   const timeline = page.getByRole("slider", {
     name: "Scenario time in seconds",
   });

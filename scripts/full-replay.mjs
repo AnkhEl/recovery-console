@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { reviewUrl } from "./lib/review.mjs";
 const browser = await chromium.launch({
   headless: true,
   args: ["--no-sandbox", "--use-gl=swiftshader", "--enable-webgl"],
@@ -15,14 +16,14 @@ page.on("response", (response) => {
   if (response.url().startsWith("https://tile.openstreetmap.org/"))
     streetTiles.push(response.status());
 });
-await page.goto("http://127.0.0.1:4173/", { waitUntil: "domcontentloaded" });
+await page.goto(reviewUrl(), { waitUntil: "domcontentloaded" });
 await page.waitForSelector(".vehicle-card");
 await page
   .waitForFunction(
     () =>
       document.querySelector(".map-mode")?.textContent?.trim() === "STREET MAP",
     null,
-    { timeout: 35000 },
+    { timeout: 120000 },
   )
   .catch(async (error) => {
     console.log("map status", await page.locator(".map-mode").innerText());

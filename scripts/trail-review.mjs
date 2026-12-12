@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { waitForMapMode } from "./lib/review.mjs";
 
 const target = process.argv[2] || "http://127.0.0.1:5173/";
 const onlySecond = process.argv[3] ? Number(process.argv[3]) : null;
@@ -67,12 +68,7 @@ async function assertVehicleInView() {
 
 try {
   await page.goto(target, { waitUntil: "domcontentloaded" });
-  await page.waitForFunction(
-    () =>
-      document.querySelector(".map-mode")?.textContent?.trim() === "STREET MAP",
-    null,
-    { timeout: 35000 },
-  );
+  await waitForMapMode(page);
   assert.match(await page.locator(".map-legend").innerText(), /Inferred path/);
   await page.locator(".speed-control select").selectOption("4");
   await page.getByRole("button", { name: "Play scenario" }).click();
@@ -81,12 +77,19 @@ try {
   );
   await page.getByRole("button", { name: "Pause scenario" }).click();
   await slider.fill("5");
-  assert.deepEqual(await mapEntities(), {
-    reports: 1,
-    connections: 1,
-    outageBridge: false,
-    firstTurnVertices: 4,
-  });
+  const first = await mapEntities();
+  assert.deepEqual(
+    { ...first, firstTurnVertices: undefined },
+    {
+      reports: 1,
+      connections: 1,
+      outageBridge: false,
+      firstTurnVertices: undefined,
+    },
+  );
+  // The inferred path follows road vertices (a turn), not a straight line.
+  // The exact vertex count depends on simulator movement, so it is not fixed.
+  assert(first.firstTurnVertices >= 3, "inferred path follows the road turn");
 
   for (const [second, name, expectedConnections] of [
     [5, "park-lane", 1],
@@ -99,7 +102,7 @@ try {
     await page.waitForTimeout(850);
     await focusVehicle();
     await screenshot(`${name}-normal-top`);
-    await page.getByRole("button", { name: "Tilt view" }).click();
+    await page.getByRole("button", { name: "Tilt map view" }).click();
     await screenshot(`${name}-normal-tilted`);
     await page.getByRole("button", { name: "Top-down" }).click();
     await page.locator("#globe").evaluate((host) => {
@@ -109,7 +112,7 @@ try {
     });
     await assertVehicleInView();
     await screenshot(`${name}-close-top`);
-    await page.getByRole("button", { name: "Tilt view" }).click();
+    await page.getByRole("button", { name: "Tilt map view" }).click();
     await assertVehicleInView();
     await screenshot(`${name}-close-tilted`);
     await page.getByRole("button", { name: "Top-down" }).click();

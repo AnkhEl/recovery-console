@@ -475,7 +475,7 @@ const results = {
   cases,
 };
 writeFileSync(
-  "reports/team-combination-v1.results.json",
+  "research/reports/team-combination-v1.results.json",
   `${JSON.stringify(results, null, 2)}\n`,
 );
 console.log("Wrote reports/team-combination-v1.results.json");

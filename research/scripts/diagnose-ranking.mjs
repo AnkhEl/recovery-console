@@ -64,7 +64,7 @@ const model = JSON.parse(
   readFileSync("packages/core/src/generated/ranking-model.v3.json", "utf8"),
 );
 const evaluation = JSON.parse(
-  readFileSync("reports/ranking-evaluation.v3.json", "utf8"),
+  readFileSync("research/reports/ranking-evaluation.v3.json", "utf8"),
 );
 const hash = (value) => {
   let result = 2166136261;
@@ -447,7 +447,7 @@ for (const policy of policies)
     for (const stage of stages)
       summary.selected[policy][group].blockers[stage] ??= 0;
 writeFileSync(
-  "reports/ranking-diagnosis.v3.json",
+  "research/reports/ranking-diagnosis.v3.json",
   `${JSON.stringify(summary, null, 2)}\n`,
 );
 console.log(

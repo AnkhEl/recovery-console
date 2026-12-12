@@ -843,7 +843,7 @@ writeFileSync(
   await prettier.format(JSON.stringify(model), { parser: "json" }),
 );
 writeFileSync(
-  "reports/ranking-evaluation.v3.json",
+  "research/reports/ranking-evaluation.v3.json",
   `${JSON.stringify(report, null, 2)}\n`,
 );
 console.log(

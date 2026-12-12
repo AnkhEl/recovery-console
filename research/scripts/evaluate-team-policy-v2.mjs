@@ -611,12 +611,12 @@ const results = {
     .slice(0, 24),
   cases,
 };
-if (existsSync("reports/team-policy-v2.results.json"))
+if (existsSync("research/reports/team-policy-v2.results.json"))
   throw new Error(
     "team-policy-v2 results already exist; refusing to overwrite",
   );
 writeFileSync(
-  "reports/team-policy-v2.results.json",
+  "research/reports/team-policy-v2.results.json",
   `${JSON.stringify(results, null, 2)}\n`,
 );
 console.log("Wrote reports/team-policy-v2.results.json");
