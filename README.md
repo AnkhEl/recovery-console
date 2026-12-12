@@ -1,6 +1,8 @@
 # Recovery Console
 
-An independent, simulated vehicle recovery coordination concept for an eventual Cartrack discussion. It is not a Cartrack product and connects to no tracker, dispatch service, or backend. The map uses real road geometry near Sandton; every vehicle position, unit report, incident event, and assignment is synthetic.
+A live incident-coordination product for authorised responders to a fleeing vehicle: tracking companies, recovery and security firms, insurers and fleets, and police and public-safety control rooms. It is vendor-neutral and built for multiple clients, starting in South Africa. See [product direction](docs/product-direction.md) for the roadmap.
+
+**Current stage:** this repo holds the web console running on a pure simulator. It connects to no tracker, dispatch service, or backend yet. The map uses real road geometry near Sandton; every vehicle position, unit report, incident event, and assignment is synthetic.
 
 ## Run and verify
 
@@ -91,8 +93,8 @@ The approved display gate requires **at least +5 absolute percentage points** in
 
 [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) was inspiration, not source material for this app. Its [source licence](https://github.com/bilawalsidhu/gods-eye-view/blob/main/LICENSE) is MIT, but the licence explicitly excludes bundled third-party data and models. Its [package manifest](https://github.com/bilawalsidhu/gods-eye-view/blob/main/package.json) includes live-source, model, and rendering dependencies beyond this focused simulator, and its [data-source inventory](https://github.com/bilawalsidhu/gods-eye-view/blob/main/DATA_SOURCES.md) includes provider-specific terms. Its general map architecture is useful reference material; no layer, code, asset, or dataset was copied. Any future reuse should review the exact component dependency tree and individual asset or provider terms first.
 
-## Remaining work for a Cartrack pilot
+## Remaining work for a client pilot
 
-Agree on authorised data contracts and access controls, including device and receipt timestamps, accuracy, connectivity, report provenance, unit status, and retention. Add authenticated incidents, durable activity and audit records, acknowledgement workflows, and a contracted map-tile service. Validate map coverage, labels, camera behaviour, mobile devices, and provider terms with recovery operators. A possible later backend is Laravel, PostgreSQL/PostGIS, and Laravel Reverb for authenticated live updates. AI-assisted decision support is a separate research phase: evaluate options against recorded or simulated scenarios, state uncertainty, and leave assignments and operational decisions with trained operators.
+Agree on authorised data contracts and access controls, including device and receipt timestamps, accuracy, connectivity, report provenance, unit status, and retention. Add authenticated incidents, durable activity and audit records, acknowledgement workflows, and a contracted map-tile service. Validate map coverage, labels, camera behaviour, mobile devices, and provider terms with recovery operators. The planned backend is TypeScript: a Node server with PostgreSQL/PostGIS and WebSockets for authenticated live updates, sharing domain logic with this console and a React Native field app (see [product direction](docs/product-direction.md)). AI-assisted decision support is a separate research phase: evaluate options against recorded or simulated scenarios, state uncertainty, and leave assignments and operational decisions with trained operators.
 
 Current limitations: there is no backend, tracker connection, durable state, live officer communication, operational route service, GPS uncertainty visualization beyond accuracy text, or AI recommendation. Unit observations now use a 2D mapped-footprint check, but the extract is incomplete and the model lacks height, terrain, vegetation, windows, and unit gaze direction. The browser build is large because Cesium is bundled; production loading should be profiled before a pilot.
