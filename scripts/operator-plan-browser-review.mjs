@@ -16,13 +16,13 @@ try {
   await page.goto(url, { waitUntil: "domcontentloaded" });
   const composer = page.getByRole("region", { name: "Operator plan" });
   await composer.getByRole("button", { name: "Operator plan" }).click();
-  await composer.getByRole("button", { name: /Build two-unit plan/ }).waitFor();
+  await composer.getByRole("button", { name: /Build unit plan/ }).waitFor();
   const slider = page.getByRole("slider", { name: "Scenario time in seconds" });
   const runs = page.getByRole("combobox", { name: "Scenario run" });
   const comparison = page.getByRole("region", { name: "Compare runs" });
 
   async function createPlan(name, first, second) {
-    await composer.getByRole("button", { name: /Build two-unit plan/ }).click();
+    await composer.getByRole("button", { name: /Build unit plan/ }).click();
     await composer.getByRole("textbox", { name: "Plan name" }).fill(name);
     await composer
       .getByRole("combobox", { name: "Plan order 1 unit" })

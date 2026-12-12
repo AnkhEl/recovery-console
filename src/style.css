@@ -802,6 +802,45 @@ button:disabled {
   padding: 14px;
   margin-bottom: 22px;
 }
+.coordinated-proposal,
+.mobile-evidence {
+  border: 1px solid #456d68;
+  border-radius: 7px;
+  background: #102d34;
+  padding: 12px;
+  margin: 12px 0;
+}
+.coordinated-proposal > strong,
+.mobile-evidence > strong {
+  color: #a8f3d3;
+  font-size: 0.82rem;
+}
+.coordinated-proposal ol,
+.mobile-evidence ul {
+  padding-left: 20px;
+  margin: 10px 0;
+}
+.coordinated-proposal li,
+.mobile-evidence li {
+  margin: 7px 0;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.coordinated-proposal li span {
+  display: block;
+  color: #c6d8dd;
+}
+.coordinated-proposal button {
+  width: 100%;
+  margin: 8px 0;
+}
+.legend-proposal {
+  border-top: 3px dashed #ffcf70;
+  width: 18px;
+  height: 0;
+  display: inline-block;
+  vertical-align: middle;
+}
 .operator-plan p,
 .operator-plan .saved-plans,
 .operator-plan .plan-composer {
@@ -853,6 +892,15 @@ button:disabled {
   border-top: 1px solid #3e5b60;
   margin-top: 13px;
   padding-top: 12px;
+}
+.plan-choice-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plan-choice-heading button {
+  font-size: 0.78rem;
 }
 .plan-choice label {
   margin-top: 5px;

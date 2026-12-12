@@ -19,10 +19,15 @@ import {
 } from "./scenarioAnalysis";
 import { teamCoverageView } from "./teamCoverage";
 import {
+  coordinatedResponseProposal,
+  type ProposalRoute,
+} from "./coordinatedProposal";
+import {
   assessOperatorPlan,
   compareRunBasis,
   comparisonDeadline,
   comparisonObservations,
+  eligiblePlanUnits,
   linkedPlanOrders,
   planBaseRun,
   plansInRun,
@@ -139,13 +144,14 @@ export function App() {
   const [planDraft, setPlanDraft] = useState<PlanDraft | null>(null);
   const [planReview, setPlanReview] = useState<PlanReview | null>(null);
   const [planReviewChanged, setPlanReviewChanged] = useState(false);
+  const [showProposalRoutes, setShowProposalRoutes] = useState(true);
   const [comparisonSecond, setComparisonSecond] = useState(0);
   const [comparedThrough, setComparedThrough] = useState<
     Record<string, number>
   >({});
   const [expandedSections, setExpandedSections] = useState<
     Record<PanelSectionId, boolean>
-  >({ scenario: false, team: false, plan: false, units: true });
+  >({ scenario: false, team: false, plan: true, units: true });
   const toggleSection = (id: PanelSectionId) =>
     setExpandedSections((current) => ({ ...current, [id]: !current[id] }));
   const [selectedUnit, setSelectedUnit] = useState<string | null>(null),
@@ -243,6 +249,13 @@ export function App() {
       source && snapshot ? teamCoverageView(snapshot, source.graph) : null,
     [source, snapshot],
   );
+  const coordinatedProposal = useMemo(
+    () =>
+      source && snapshot
+        ? coordinatedResponseProposal(snapshot, source.graph, run)
+        : null,
+    [source, snapshot, run],
+  );
   const currentPlans = useMemo(() => plansInRun(run), [run]);
   const draftBaseRun = useMemo(
     () =>
@@ -265,6 +278,34 @@ export function App() {
         : null,
     [source, draftBaseRun, draftView, planDraft],
   );
+  const draftEligibleUnits = useMemo(
+    () =>
+      draftView && draftBaseRun
+        ? eligiblePlanUnits(draftView, draftBaseRun)
+        : [],
+    [draftView, draftBaseRun],
+  );
+  const draftRoutes = useMemo<ProposalRoute[]>(
+    () =>
+      draftAssessment?.items
+        .filter(
+          (item) =>
+            Number.isFinite(item.routeSeconds) &&
+            item.routeCoordinates.length >= 2 &&
+            draftEligibleUnits.some((unit) => unit.unitId === item.unitId),
+        )
+        .map((item) => ({
+          unitId: item.unitId,
+          unitName: item.unitName,
+          objectiveId: item.objectiveId,
+          objectiveName: item.objectiveName,
+          role: "Operator-authored junction post",
+          previewKind: "draft" as const,
+          etaSeconds: item.routeSeconds,
+          coordinates: item.routeCoordinates,
+        })) ?? [],
+    [draftAssessment, draftEligibleUnits],
+  );
   useEffect(() => {
     if (!playing) return;
     setComparedThrough((items) => ({
@@ -280,13 +321,18 @@ export function App() {
     );
   const comparisonEnd = comparisonDeadline(comparisonSecond);
   const comparisonThrough = Math.min(displaySecond, comparisonEnd);
-  const noNewPlanOrderRun = runs.find(
-    (item) =>
-      !item.actions.some(
-        (action) => action.second === comparisonSecond && action.planId,
-      ) &&
-      compareRunBasis(run, item, comparisonSecond, comparisonEnd).length === 0,
-  );
+  const noNewPlanOrderRun = runs
+    .filter(
+      (item) =>
+        !item.actions.some(
+          (action) => action.second === comparisonSecond && action.planId,
+        ) &&
+        compareRunBasis(run, item, comparisonSecond, comparisonEnd).length ===
+          0,
+    )
+    .sort(
+      (a, b) => (comparedThrough[b.id] ?? 0) - (comparedThrough[a.id] ?? 0),
+    )[0];
   const controlComplete =
     noNewPlanOrderRun &&
     !playing &&
@@ -505,14 +551,12 @@ export function App() {
   };
   const beginOperatorPlan = () => {
     setPlaying(false);
+    setShowProposalRoutes(false);
     setPlanDraft({
       runId: run.id,
       second: displaySecond,
       name: `Plan ${runs.length}`,
-      choices: [
-        { unitId: "", objectiveId: "" },
-        { unitId: "", objectiveId: "" },
-      ],
+      choices: [{ unitId: "", objectiveId: "" }],
       revisionPlanId: null,
     });
     setPlanReview(null);
@@ -520,18 +564,17 @@ export function App() {
   };
   const reviseOperatorPlan = (plan: ReturnType<typeof plansInRun>[number]) => {
     setPlaying(false);
+    setShowProposalRoutes(false);
     setTime(plan.second);
     setComparisonSecond(plan.second);
     setPlanDraft({
       runId: run.id,
       second: plan.second,
       name: `${plan.name} revision`,
-      choices: plan.orders
-        .map((order) => ({
-          unitId: order.unitId,
-          objectiveId: order.objectiveId ?? "",
-        }))
-        .slice(0, 2) as PlanDraft["choices"],
+      choices: plan.orders.map((order) => ({
+        unitId: order.unitId,
+        objectiveId: order.objectiveId ?? "",
+      })),
       revisionPlanId: plan.id,
     });
     setPlanReview(null);
@@ -603,8 +646,9 @@ export function App() {
     setPlanDraft(null);
     setPlanReview(null);
     setPlanReviewChanged(false);
+    setShowProposalRoutes(false);
     setToast(
-      "Two simulated orders recorded as one operator plan. No instructions were sent.",
+      `${orders.length} simulated ${orders.length === 1 ? "order" : "orders"} recorded as one operator plan. No instructions were sent.`,
     );
   };
   const saveNoOrderReference = () => {
@@ -663,6 +707,7 @@ export function App() {
     setPlanDraft(null);
     setPlanReview(null);
     setPlanReviewChanged(false);
+    setShowProposalRoutes(true);
     setComparisonSecond(0);
     setComparedThrough({});
     setSelectedUnit(null);
@@ -909,6 +954,15 @@ export function App() {
         </aside>
         <CesiumMap
           snapshot={snapshot}
+          proposedRoutes={
+            !expandedSections.plan
+              ? []
+              : planDraft?.runId === run.id
+                ? draftRoutes
+                : showProposalRoutes
+                  ? (coordinatedProposal?.routes ?? [])
+                  : []
+          }
           selectedUnit={selectedUnit}
           following={following}
           fullPageMap={fullPageMap}
@@ -991,6 +1045,16 @@ export function App() {
               and mapped directed routes. Future traffic and vehicle movement
               are unknown. No order is placed by this analysis.
             </small>
+            {snapshot.mobileObservations.length > 0 && (
+              <p className="team-evidence">
+                Available mobile corridor evidence:{" "}
+                {snapshot.mobileObservations.at(-1)?.roadName}, observed{" "}
+                {elapsed(snapshot.mobileObservations.at(-1)!.observedSecond)},
+                available{" "}
+                {elapsed(snapshot.mobileObservations.at(-1)!.availableSecond)}.
+                This historical baseline ranking does not use mobile sightings.
+              </p>
+            )}
           </CollapsiblePanel>
           {teamCoverage && (
             <CollapsiblePanel
@@ -1019,6 +1083,22 @@ export function App() {
                     {elapsed(snapshot.observations.at(-1)!.availableSecond)}.
                   </>
                 )}{" "}
+                {snapshot.mobileObservations.length > 0 && (
+                  <>
+                    Latest mobile sighting: approximate{" "}
+                    {snapshot.mobileObservations.at(-1)?.roadName} corridor,
+                    observed{" "}
+                    {elapsed(
+                      snapshot.mobileObservations.at(-1)!.observedSecond,
+                    )}{" "}
+                    and available{" "}
+                    {elapsed(
+                      snapshot.mobileObservations.at(-1)!.availableSecond,
+                    )}
+                    . This configured-post coverage count does not include
+                    mobile encounters.{" "}
+                  </>
+                )}
                 {snapshot.connectivity === "signal_lost"
                   ? "GPS is lost; the vehicle's current position and next route are unknown."
                   : "The next vehicle route is unknown."}
@@ -1120,11 +1200,115 @@ export function App() {
             onToggle={() => toggleSection("plan")}
           >
             <p>
-              Author two simulated orders for the same replay second. Coverage
-              describes configured approaches, not a predicted sighting.
+              Author one or more simulated orders for the same replay second.
+              Coverage describes configured approaches, not a predicted
+              sighting.
             </p>
+            <div
+              className="coordinated-proposal"
+              aria-label="Coordinated response proposal"
+            >
+              <strong>
+                Coordinated response proposal · transparent scenario analysis
+              </strong>
+              {coordinatedProposal ? (
+                <>
+                  <p>{coordinatedProposal.evidence}</p>
+                  <ol>
+                    {coordinatedProposal.routes.map((route) => (
+                      <li key={route.unitId}>
+                        <b>{route.role}</b>: {route.unitName} →{" "}
+                        {route.objectiveName}
+                        <span>
+                          {" "}
+                          Current-traffic legal-route ETA about{" "}
+                          {Math.ceil(route.etaSeconds)}s.
+                          {showProposalRoutes
+                            ? " Dashed unconfirmed route on map."
+                            : " Show proposed routes to inspect this path on the map."}
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                  <p>{coordinatedProposal.explanation}</p>
+                  <p>
+                    {coordinatedProposal.signalLost
+                      ? `Vehicle GPS lost. Its last confirmed device report is ${coordinatedProposal.vehicleReportAgeSeconds}s old; the hidden position and next route are unknown.`
+                      : `Last confirmed vehicle device report ${coordinatedProposal.vehicleReportAgeSeconds}s old. Its next route is unknown.`}{" "}
+                    Traffic and visibility can change. Arrival is possible, not
+                    a sighting prediction.
+                  </p>
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      setPlaying(false);
+                      setShowProposalRoutes(true);
+                      setPlanDraft(coordinatedProposal.review.draft);
+                      setPlanReview(null);
+                      setPlanReviewChanged(false);
+                    }}
+                  >
+                    Review proposal in Operator plan
+                  </button>
+                  {planDraft?.runId !== run.id && (
+                    <button
+                      className="secondary"
+                      aria-pressed={showProposalRoutes}
+                      onClick={() =>
+                        setShowProposalRoutes((visible) => !visible)
+                      }
+                    >
+                      {showProposalRoutes
+                        ? "Hide proposed routes on map"
+                        : "Show proposed routes on map"}
+                    </button>
+                  )}
+                  <small>
+                    Viewing this proposal records no order and moves no unit.
+                    Confirm the selected orders in the existing review dialog.
+                  </small>
+                </>
+              ) : (
+                <p>
+                  No useful coordinated proposal from current confirmed unit
+                  reports and available evidence. Existing posts can be
+                  retained.
+                  {snapshot.connectivity === "signal_lost" &&
+                    ` Vehicle GPS is lost; its last confirmed report is ${snapshot.reportAgeSeconds}s old and its hidden position is unknown.`}
+                </p>
+              )}
+            </div>
+            <div
+              className="mobile-evidence"
+              aria-label="Available mobile sightings"
+            >
+              <strong>Available mobile sightings</strong>
+              {snapshot.mobileObservations.length ? (
+                <ul>
+                  {[...snapshot.mobileObservations]
+                    .reverse()
+                    .slice(0, 3)
+                    .map((item) => (
+                      <li key={item.id}>
+                        {item.unitName}:{" "}
+                        {item.encounterType === "oncoming"
+                          ? "oncoming"
+                          : "following"}{" "}
+                        on {item.roadName} · observed{" "}
+                        {elapsed(item.observedSecond)} · available{" "}
+                        {elapsed(item.availableSecond)} · approximate corridor,
+                        visibility uncertain
+                      </li>
+                    ))}
+                </ul>
+              ) : (
+                <p>
+                  No mobile sighting has become available in this replay view.
+                </p>
+              )}
+            </div>
             <button className="secondary" onClick={beginOperatorPlan}>
-              Build two-unit plan at {elapsed(displaySecond)}
+              Build unit plan at {elapsed(displaySecond)}
             </button>
             {currentPlans.length > 0 && (
               <div className="saved-plans">
@@ -1150,12 +1334,13 @@ export function App() {
                 <h3>
                   {planDraft.revisionPlanId
                     ? "Revise linked plan"
-                    : "New two-unit plan"}
+                    : "New unit plan"}
                 </h3>
                 <p>
                   Decision time {elapsed(planDraft.second)} in {run.name}.
                   {displaySecond !== planDraft.second &&
-                    " Return to that replay time to review."}
+                    " Return to that replay time to review."}{" "}
+                  Unconfirmed draft routes are shown on the map.
                 </p>
                 <label>
                   Plan name
@@ -1173,7 +1358,27 @@ export function App() {
                 </label>
                 {planDraft.choices.map((choice, index) => (
                   <div className="plan-choice" key={index}>
-                    <strong>Order {index + 1}</strong>
+                    <div className="plan-choice-heading">
+                      <strong>Order {index + 1}</strong>
+                      <button
+                        className="quiet"
+                        aria-label={`Remove plan order ${index + 1}`}
+                        onClick={() =>
+                          setPlanDraft((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  choices: current.choices.filter(
+                                    (_, at) => at !== index,
+                                  ),
+                                }
+                              : current,
+                          )
+                        }
+                      >
+                        Remove order
+                      </button>
+                    </div>
                     <label>
                       Unit
                       <select
@@ -1188,18 +1393,27 @@ export function App() {
                                     at === index
                                       ? { ...item, unitId: event.target.value }
                                       : item,
-                                  ) as PlanDraft["choices"],
+                                  ),
                                 }
                               : current,
                           )
                         }
                       >
                         <option value="">Choose unit</option>
-                        {draftView?.units.map((unit) => (
-                          <option key={unit.unitId} value={unit.unitId}>
-                            {unit.unitName}
-                          </option>
-                        ))}
+                        {draftEligibleUnits
+                          .filter(
+                            (unit) =>
+                              unit.unitId === choice.unitId ||
+                              !planDraft.choices.some(
+                                (other, at) =>
+                                  at !== index && other.unitId === unit.unitId,
+                              ),
+                          )
+                          .map((unit) => (
+                            <option key={unit.unitId} value={unit.unitId}>
+                              {unit.unitName}
+                            </option>
+                          ))}
                       </select>
                     </label>
                     <label>
@@ -1219,7 +1433,7 @@ export function App() {
                                           objectiveId: event.target.value,
                                         }
                                       : item,
-                                  ) as PlanDraft["choices"],
+                                  ),
                                 }
                               : current,
                           )
@@ -1233,15 +1447,69 @@ export function App() {
                         ))}
                       </select>
                     </label>
+                    {draftAssessment?.items[index] &&
+                      Number.isFinite(
+                        draftAssessment.items[index].routeSeconds,
+                      ) && (
+                        <p className="team-evidence">
+                          Current-traffic route shown on map · ETA about{" "}
+                          {Math.ceil(draftAssessment.items[index].routeSeconds)}
+                          s · earliest possible information{" "}
+                          {elapsed(
+                            draftAssessment.items[index]
+                              .earliestInformationSecond,
+                          )}
+                          .
+                          {draftAssessment.items[index].relinquishedPostName &&
+                            ` Retasking relinquishes ${draftAssessment.items[index].relinquishedPostName} (${draftAssessment.items[index].relinquishedApproachIds.length} configured approaches).`}
+                        </p>
+                      )}
                   </div>
                 ))}
+                <button
+                  className="secondary"
+                  disabled={
+                    planDraft.choices.length >= draftEligibleUnits.length ||
+                    displaySecond !== planDraft.second
+                  }
+                  onClick={() =>
+                    setPlanDraft((current) =>
+                      current
+                        ? {
+                            ...current,
+                            choices: [
+                              ...current.choices,
+                              { unitId: "", objectiveId: "" },
+                            ],
+                          }
+                        : current,
+                    )
+                  }
+                >
+                  Add eligible unit
+                </button>
+                {draftAssessment && (
+                  <p className="team-evidence">
+                    Combined configured coverage:{" "}
+                    {draftAssessment.coverage.before} before →{" "}
+                    {draftAssessment.coverage.after} after; +
+                    {draftAssessment.coverage.gained.length} gained, −
+                    {draftAssessment.coverage.lostConfirmed.length} from fresh
+                    posts, −{draftAssessment.coverage.lostUncertain.length} from
+                    uncertain posts;{" "}
+                    {draftAssessment.coverage.targetOverlap.length} overlapping
+                    target approaches. Routes are unconfirmed; these are not
+                    predicted sightings.
+                  </p>
+                )}
                 {draftAssessment?.issues.length ? (
                   <p className="plan-issues" role="status">
                     {draftAssessment.issues.join(" ")}
                   </p>
                 ) : (
                   <p className="team-evidence">
-                    Both orders are eligible for review at this replay time.
+                    All selected orders are eligible for review at this replay
+                    time.
                   </p>
                 )}
                 <p className="muted">
@@ -1447,6 +1715,7 @@ export function App() {
                 onChange={(event) => {
                   setPlaying(false);
                   setActiveRunId(event.target.value);
+                  setShowProposalRoutes(false);
                   setPlanDraft(null);
                   setPlanReview(null);
                 }}
@@ -1659,8 +1928,10 @@ export function App() {
                               <ul>
                                 {observations.map((observation) => (
                                   <li key={observation.id}>
-                                    {observation.unitName} at{" "}
-                                    {observation.junction.name} · observed{" "}
+                                    {observation.source === "posted"
+                                      ? `${observation.unitName} posted-junction at ${observation.junction.name}`
+                                      : `${observation.unitName} mobile ${observation.encounterType} on ${observation.roadName} (approximate corridor)`}{" "}
+                                    · observed{" "}
                                     {elapsed(observation.observedSecond)} ·
                                     available{" "}
                                     {elapsed(observation.availableSecond)}
@@ -1768,10 +2039,12 @@ export function App() {
               </p>
             )}
             <p>
-              Two simulated orders at {elapsed(planReview.draft.second)} in{" "}
-              {run.name}. Existing unrelated orders at that same second stay
-              first. The two plan orders then apply in ascending unit ID order.
-              Confirmation saves a separate run.
+              {planReview.items.length} simulated{" "}
+              {planReview.items.length === 1 ? "order" : "orders"} at{" "}
+              {elapsed(planReview.draft.second)} in {run.name}. Existing
+              unrelated orders at that same second stay first. Plan orders then
+              apply in ascending unit ID order. Confirmation saves a separate
+              run.
             </p>
             <ol className="plan-review-orders">
               {[...planReview.items]
@@ -1797,6 +2070,13 @@ export function App() {
                       earliest possible information{" "}
                       {elapsed(item.earliestInformationSecond)}
                     </span>
+                    {item.relinquishedPostName && (
+                      <span>
+                        Retask relinquishes {item.relinquishedPostName} (
+                        {item.relinquishedApproachIds.length} configured
+                        approaches).
+                      </span>
+                    )}
                   </li>
                 ))}
             </ol>
@@ -1846,10 +2126,25 @@ export function App() {
               Current simulated traffic may change. The window ends{" "}
               {elapsed(planReview.evaluationEndSecond)}.
             </p>
+            {planReview.availableMobileSightings.length > 0 && (
+              <p>
+                Available mobile corridor evidence at this decision time:{" "}
+                {planReview.availableMobileSightings
+                  .map(
+                    (item) =>
+                      `${item.unitName} ${item.encounterType} on ${item.roadName}, observed ${elapsed(item.observedSecond)}, available ${elapsed(item.availableSecond)}`,
+                  )
+                  .join("; ")}
+                . Approximate corridor only; it is separate from vehicle GPS.
+              </p>
+            )}
             <p>
               Readiness and coverage are possibilities only. A visible vehicle
               approach, 75 m range, dwell and availability rules must still be
-              met. This review does not reveal a future observation.
+              met for a posted sighting. A mobile sighting separately requires
+              sustained relative motion, direction, range, visibility, and its
+              availability delay. This review does not reveal a future
+              observation.
             </p>
             {run.actions.some(
               (action) => action.second > planReview.draft.second,
@@ -1861,7 +2156,7 @@ export function App() {
             )}
             {planReview.issues.length > 0 && (
               <p className="plan-issues" role="status">
-                Cannot confirm either order: {planReview.issues.join(" ")}
+                Cannot confirm any order: {planReview.issues.join(" ")}
               </p>
             )}
             <div className="branch-actions">

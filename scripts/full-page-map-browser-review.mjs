@@ -178,7 +178,7 @@ try {
     await slider.fill("0");
     const plan = page.getByRole("region", { name: "Operator plan" });
     await plan.getByRole("button", { name: "Operator plan" }).click();
-    await plan.getByRole("button", { name: /Build two-unit plan/ }).click();
+    await plan.getByRole("button", { name: /Build unit plan/ }).click();
     const cancel = plan.getByRole("button", { name: "Cancel plan draft" });
     const review = plan.getByRole("button", { name: "Review combined plan" });
     const cancelBox = await cancel.boundingBox();

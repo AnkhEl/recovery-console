@@ -55,6 +55,8 @@ function reviewBasis(
     unitObjectives: view.unitObjectives,
     traffic: view.trafficSegments.map((segment) => [segment.id, segment.level]),
     observations: view.observations,
+    mobileObservations:
+      "mobileObservations" in view ? view.mobileObservations : [],
     candidate,
     team,
   });

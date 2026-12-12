@@ -7,13 +7,14 @@ import type {
 import { currentTrafficRoute, OBSERVATION_HORIZON_SECONDS } from "./ranking";
 import { distance, DURATION } from "./scenario";
 import { validUnitPosition } from "./unitPosition";
+import type { Coordinates } from "./model";
 
 export type PlanChoice = { unitId: string; objectiveId: string };
 export type PlanDraft = {
   runId: string;
   second: number;
   name: string;
-  choices: [PlanChoice, PlanChoice];
+  choices: PlanChoice[];
   revisionPlanId: string | null;
 };
 export type PlanItem = {
@@ -24,8 +25,11 @@ export type PlanItem = {
   kind: "assign" | "retask";
   unitReportAgeSeconds: number;
   routeSeconds: number;
+  routeCoordinates: Coordinates[];
   earliestReadySecond: number;
   earliestInformationSecond: number;
+  relinquishedPostName: string | null;
+  relinquishedApproachIds: string[];
 };
 export type PlanCoverage = {
   before: number;
@@ -38,11 +42,12 @@ export type PlanCoverage = {
 };
 export type PlanReview = {
   draft: PlanDraft;
-  items: [PlanItem, PlanItem];
+  items: PlanItem[];
   coverage: PlanCoverage;
   evaluationEndSecond: number;
   vehicleReportAgeSeconds: number;
   signalLost: boolean;
+  availableMobileSightings: CoordinationSnapshot["mobileObservations"];
   issues: string[];
   basis: string;
 };
@@ -51,16 +56,30 @@ export const comparisonDeadline = (decisionSecond: number) =>
   Math.min(decisionSecond + OBSERVATION_HORIZON_SECONDS, DURATION);
 
 export function comparisonObservations(
-  view: Pick<CoordinationSnapshot, "observations">,
+  view: Pick<CoordinationSnapshot, "observations" | "mobileObservations">,
   decisionSecond: number,
   throughSecond: number,
 ) {
   const end = Math.min(throughSecond, comparisonDeadline(decisionSecond));
-  return view.observations.filter(
-    (observation) =>
-      observation.observedSecond > decisionSecond &&
-      observation.availableSecond <= end,
-  );
+  return [
+    ...view.observations.map((observation) => ({
+      ...observation,
+      source: "posted" as const,
+    })),
+    ...view.mobileObservations.map((observation) => ({
+      ...observation,
+      source: "mobile" as const,
+    })),
+  ]
+    .filter(
+      (observation) =>
+        observation.observedSecond > decisionSecond &&
+        observation.availableSecond <= end,
+    )
+    .sort(
+      (a, b) =>
+        a.availableSecond - b.availableSecond || a.id.localeCompare(b.id),
+    );
 }
 
 export function plansInRun(run: ScenarioRun) {
@@ -141,9 +160,24 @@ function validUnitReport(
   const now = Date.parse(display);
   return (
     Number.isFinite(receipt) &&
+    Date.parse(report.deviceTimestamp) <= receipt &&
     receipt <= now &&
     reportAge(report.deviceTimestamp, display) >= 0 &&
     reportAge(report.deviceTimestamp, display) <= 10
+  );
+}
+
+export function eligiblePlanUnits(
+  view: CoordinationSnapshot,
+  baseRun: ScenarioRun,
+) {
+  return view.units.filter(
+    (unit) =>
+      validUnitReport(unit, view.displayTimestamp) &&
+      !baseRun.actions.some(
+        (order) =>
+          order.second === view.displaySecond && order.unitId === unit.unitId,
+      ),
   );
 }
 
@@ -154,11 +188,17 @@ export function assessOperatorPlan(
   baseRun: ScenarioRun,
 ): PlanReview {
   const issues: string[] = [];
-  const [a, b] = draft.choices;
-  if (!a.unitId || !b.unitId || a.unitId === b.unitId)
-    issues.push("Choose two distinct units.");
-  if (!a.objectiveId || !b.objectiveId || a.objectiveId === b.objectiveId)
-    issues.push("Choose two distinct named junctions.");
+  if (draft.choices.length === 0) issues.push("Add at least one unit.");
+  const selectedIds = draft.choices.map((choice) => choice.unitId);
+  if (selectedIds.some((id) => !id))
+    issues.push("Choose a unit for every order.");
+  if (
+    new Set(selectedIds.filter(Boolean)).size !==
+    selectedIds.filter(Boolean).length
+  )
+    issues.push("Choose each unit only once.");
+  if (draft.choices.some((choice) => !choice.objectiveId))
+    issues.push("Choose a named junction for every order.");
   if (draft.second !== view.displaySecond)
     issues.push("Return to the selected plan time.");
   if (!draft.name.trim()) issues.push("Name this plan.");
@@ -197,7 +237,7 @@ export function assessOperatorPlan(
             objective,
             view.trafficSegments,
           )
-        : { seconds: Infinity, congestedFraction: 0 };
+        : { seconds: Infinity, congestedFraction: 0, coordinates: [] };
     if (objective && unit && !Number.isFinite(route.seconds))
       issues.push(`No legal route is available for ${unit.unitName}.`);
     const earliestReadySecond = Math.ceil(draft.second + route.seconds + 3);
@@ -218,10 +258,15 @@ export function assessOperatorPlan(
         ? reportAge(unit.currentReport.deviceTimestamp, view.displayTimestamp)
         : Infinity,
       routeSeconds: route.seconds,
+      routeCoordinates: route.coordinates,
       earliestReadySecond,
       earliestInformationSecond,
+      relinquishedPostName: view.unitObjectives[choice.unitId]?.name ?? null,
+      relinquishedApproachIds: (
+        view.unitObjectives[choice.unitId]?.visibleApproachEdgeIds ?? []
+      ).filter((id) => validEdges.has(id)),
     };
-  }) as [PlanItem, PlanItem];
+  });
 
   const incumbent = view.units.flatMap((unit) => {
     const objective = view.unitObjectives[unit.unitId];
@@ -265,7 +310,8 @@ export function assessOperatorPlan(
         ).filter((id) => validEdges.has(id)),
       ),
   );
-  const after = new Set([...retained, ...targets[0], ...targets[1]]);
+  const targetEdges = targets.flatMap((target) => [...target]);
+  const after = new Set([...retained, ...targetEdges]);
   const lost = [...before].filter((id) => !after.has(id));
   const coverage: PlanCoverage = {
     before: before.size,
@@ -273,8 +319,10 @@ export function assessOperatorPlan(
     gained: [...after].filter((id) => !before.has(id)).sort(),
     lostConfirmed: lost.filter((id) => originalConfirmed.has(id)).sort(),
     lostUncertain: lost.filter((id) => !originalConfirmed.has(id)).sort(),
-    targetOverlap: [...targets[0]].filter((id) => targets[1].has(id)).sort(),
-    incumbentOverlap: [...new Set([...targets[0], ...targets[1]])]
+    targetOverlap: [...new Set(targetEdges)]
+      .filter((id) => targets.filter((target) => target.has(id)).length > 1)
+      .sort(),
+    incumbentOverlap: [...new Set(targetEdges)]
       .filter((id) => retained.has(id))
       .sort(),
   };
@@ -292,6 +340,7 @@ export function assessOperatorPlan(
     unitObjectives: view.unitObjectives,
     traffic: view.trafficSegments.map((segment) => [segment.id, segment.level]),
     observations: view.observations,
+    mobileObservations: view.mobileObservations,
     items,
     coverage,
     issues,
@@ -303,6 +352,9 @@ export function assessOperatorPlan(
     evaluationEndSecond: end,
     vehicleReportAgeSeconds: view.reportAgeSeconds,
     signalLost: view.connectivity === "signal_lost",
+    availableMobileSightings: view.mobileObservations.filter(
+      (item) => item.availableSecond <= view.displaySecond,
+    ),
     issues,
     basis,
   };

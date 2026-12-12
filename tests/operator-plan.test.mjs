@@ -65,7 +65,7 @@ test("operator plan review uses current reports and combined configured coverage
   );
 });
 
-test("both distinct choices and both current unit reports are required", () => {
+test("each selected unit needs a distinct choice and a current confirmed report", () => {
   const view = source.snapshot(0, original);
   const duplicate = engine.assessOperatorPlan(
     view,
@@ -79,10 +79,7 @@ test("both distinct choices and both current unit reports are required", () => {
     },
     original,
   );
-  assert(duplicate.issues.some((issue) => /distinct units/.test(issue)));
-  assert(
-    duplicate.issues.some((issue) => /distinct named junctions/.test(issue)),
-  );
+  assert(duplicate.issues.some((issue) => /each unit only once/.test(issue)));
   const stale = {
     ...view,
     units: view.units.map((unit) =>
@@ -94,6 +91,95 @@ test("both distinct choices and both current unit reports are required", () => {
     checked.issues.some((issue) =>
       /Unit 03 needs a confirmed report/.test(issue),
     ),
+  );
+});
+
+test("one, two, and all eligible units form atomic deterministic plans", () => {
+  const view = source.snapshot(0, original);
+  const eligible = engine.eligiblePlanUnits(view, original);
+  assert.equal(eligible.length, view.units.length);
+  const chosenObjectives = new Set();
+  const selections = eligible.map((unit) => {
+    const choices = view.objectives.filter(
+      (objective) =>
+        engine.assessOperatorPlan(
+          view,
+          graph,
+          {
+            ...draft,
+            choices: [{ unitId: unit.unitId, objectiveId: objective.id }],
+          },
+          original,
+        ).issues.length === 0,
+    );
+    const objective =
+      choices.find((item) => !chosenObjectives.has(item.id)) ?? choices[0];
+    assert(objective, `No reachable objective for ${unit.unitId}`);
+    chosenObjectives.add(objective.id);
+    return { unitId: unit.unitId, objectiveId: objective.id };
+  });
+  for (let size = 1; size <= selections.length; size++) {
+    const review = engine.assessOperatorPlan(
+      view,
+      graph,
+      { ...draft, choices: selections.slice(0, size) },
+      original,
+    );
+    assert.deepEqual(review.issues, []);
+    assert.equal(review.items.length, size);
+    assert(review.items.every((item) => Number.isFinite(item.routeSeconds)));
+    assert(review.items.every((item) => item.routeCoordinates.length >= 2));
+    const orders = engine.linkedPlanOrders(
+      review.items,
+      0,
+      `plan-${size}`,
+      "Plan",
+    );
+    assert.equal(orders.length, size);
+    assert.deepEqual(
+      orders.map((order) => order.unitId),
+      [...orders.map((order) => order.unitId)].sort(),
+    );
+    assert.deepEqual(
+      engine.compareRunBasis(original, { ...original, actions: orders }, 0, 90),
+      [],
+    );
+    const planRun = { ...original, actions: orders };
+    const at90 = source.snapshot(90, planRun);
+    source.snapshot(21, planRun);
+    assert.deepEqual(source.snapshot(90, planRun), at90);
+  }
+  const overlap = engine.assessOperatorPlan(
+    view,
+    graph,
+    {
+      ...draft,
+      choices: selections.map((choice) => ({
+        ...choice,
+        objectiveId: "junction-3",
+      })),
+    },
+    original,
+  );
+  assert(overlap.coverage.targetOverlap.length > 0);
+  assert(!overlap.issues.some((issue) => /junction.*only once/.test(issue)));
+  const invalid = engine.assessOperatorPlan(
+    view,
+    graph,
+    {
+      ...draft,
+      choices: [
+        ...selections.slice(0, -1),
+        { ...selections.at(-1), objectiveId: "missing" },
+      ],
+    },
+    original,
+  );
+  assert(invalid.issues.length > 0);
+  assert.equal(
+    engine.assessOperatorPlan(view, graph, { ...draft, choices: [] }, original)
+      .issues.length > 0,
+    true,
   );
 });
 
@@ -123,6 +209,14 @@ test("revision removes only linked old orders and preserves unrelated earlier an
         unitId: "unit-3",
         kind: "assign",
         objectiveId: "junction-3",
+        planId: "old",
+      },
+      {
+        id: "old-3",
+        second: 35,
+        unitId: "unit-1",
+        kind: "retask",
+        objectiveId: "junction-1",
         planId: "old",
       },
       {

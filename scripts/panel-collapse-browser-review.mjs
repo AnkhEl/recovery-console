@@ -115,7 +115,7 @@ try {
 
     await slider.fill("0");
     await toggle("Operator plan").click();
-    await plan.getByRole("button", { name: /Build two-unit plan/ }).click();
+    await plan.getByRole("button", { name: /Build unit plan/ }).click();
     await plan.getByRole("textbox", { name: "Plan name" }).fill("Panel draft");
     await plan
       .getByRole("combobox", { name: "Plan order 1 unit" })

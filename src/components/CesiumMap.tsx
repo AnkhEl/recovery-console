@@ -4,6 +4,7 @@ import type { Coordinates } from "../model";
 import type { CoordinationSnapshot } from "../coordination";
 import { elapsed } from "../scenario";
 import { validUnitPosition } from "../unitPosition";
+import type { ProposalRoute } from "../coordinatedProposal";
 import { changeViewAngle, followMovedTarget, pitchForMode } from "./mapCamera";
 import { directionArrowImage, screenDirectionRotation } from "./mapDirection";
 import { observeUsableImagery } from "./mapImageryReady";
@@ -20,6 +21,7 @@ export type CameraRequest =
 
 type Props = {
   snapshot: CoordinationSnapshot;
+  proposedRoutes: readonly ProposalRoute[];
   selectedUnit: string | null;
   following: boolean;
   fullPageMap: boolean;
@@ -31,6 +33,8 @@ type Props = {
 };
 const degreePosition = (p: readonly [number, number], height = 8) =>
   Cesium.Cartesian3.fromDegrees(p[0], p[1], height);
+const previewRouteColor = (index: number) =>
+  `hsl(${Math.round((42 + index * 137.508) % 360)}, 82%, 70%)`;
 const imageryCredit = (html: string) => new Cesium.Credit(html, true);
 const fitDestination = (positions: Coordinates[]) =>
   Cesium.Rectangle.fromDegrees(
@@ -71,6 +75,7 @@ const marker = (color: string, label: string) => ({
 type DebugMapElement = HTMLDivElement & { __recoveryViewer?: Cesium.Viewer };
 export function CesiumMap({
   snapshot,
+  proposedRoutes,
   selectedUnit,
   following,
   fullPageMap,
@@ -89,6 +94,8 @@ export function CesiumMap({
     historyKeyRef = useRef(""),
     plannedRouteRefs = useRef<Cesium.Entity[]>([]),
     plannedKeyRef = useRef(""),
+    proposalRouteRefs = useRef<Cesium.Entity[]>([]),
+    proposalKeyRef = useRef(""),
     objectiveRefs = useRef<Cesium.Entity[]>([]),
     observationRefs = useRef<Cesium.Entity[]>([]),
     observationKeyRef = useRef(""),
@@ -147,6 +154,7 @@ export function CesiumMap({
       viewerRef.current = viewer;
       historyKeyRef.current = "";
       plannedKeyRef.current = "";
+      proposalKeyRef.current = "";
       observationKeyRef.current = "";
       mobileObservationKeyRef.current = "";
       trafficKeyRef.current = "";
@@ -601,6 +609,68 @@ export function CesiumMap({
       );
       plannedKeyRef.current = plannedKey;
     }
+    const proposalKey = JSON.stringify(
+      proposedRoutes.map((route) => [
+        route.unitId,
+        route.objectiveId,
+        route.previewKind,
+        route.etaSeconds,
+        route.coordinates,
+      ]),
+    );
+    if (proposalKey !== proposalKeyRef.current) {
+      proposalRouteRefs.current.forEach((entity) =>
+        viewer.entities.remove(entity),
+      );
+      proposalRouteRefs.current = proposedRoutes.flatMap((route, index) => {
+        const color = Cesium.Color.fromCssColorString(previewRouteColor(index));
+        const line =
+          route.coordinates.length >= 2
+            ? viewer.entities.add({
+                id: `coordinated-proposal-route-${route.unitId}`,
+                name: `${route.previewKind === "draft" ? "Draft" : "Proposed"} route for ${route.unitName} to ${route.objectiveName}; current-traffic ETA about ${Math.ceil(route.etaSeconds)} seconds`,
+                polyline: {
+                  positions: Cesium.Cartesian3.fromDegreesArrayHeights(
+                    route.coordinates.flatMap((point) => [
+                      point[0],
+                      point[1],
+                      13,
+                    ]),
+                  ),
+                  width: 5,
+                  material: new Cesium.PolylineDashMaterialProperty({
+                    color,
+                    dashLength: 18,
+                  }),
+                  arcType: Cesium.ArcType.GEODESIC,
+                },
+              })
+            : null;
+        const objective = viewer.entities.add({
+          id: `coordinated-proposal-objective-${route.unitId}`,
+          name: `${route.previewKind === "draft" ? "Draft" : "Proposed"} ${route.role} for ${route.unitName}: ${route.objectiveName}`,
+          position: degreePosition(route.coordinates.at(-1)!, 15),
+          point: {
+            pixelSize: 15,
+            color: Cesium.Color.fromCssColorString("#102b34"),
+            outlineColor: color,
+            outlineWidth: 4,
+            disableDepthTestDistance: Infinity,
+          },
+          label: {
+            text: `${route.previewKind === "draft" ? "DRAFT" : "PROPOSAL"} ${index + 1} · ${route.unitName} · ETA ${Math.ceil(route.etaSeconds)}s`,
+            font: "600 12px sans-serif",
+            fillColor: Cesium.Color.WHITE,
+            showBackground: true,
+            backgroundColor: Cesium.Color.fromCssColorString("#14343aee"),
+            pixelOffset: new Cesium.Cartesian2(0, -28),
+            disableDepthTestDistance: Infinity,
+          },
+        });
+        return line ? [line, objective] : [objective];
+      });
+      proposalKeyRef.current = proposalKey;
+    }
     if (observationsChanged) {
       observationRefs.current.forEach((entity) =>
         viewer.entities.remove(entity),
@@ -747,7 +817,7 @@ export function CesiumMap({
       historyKeyRef.current = historyKey;
     }
     viewer.scene.requestRender();
-  }, [snapshot, selectedUnit, ready]);
+  }, [snapshot, proposedRoutes, selectedUnit, ready]);
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer || !ready) return;
@@ -931,6 +1001,44 @@ export function CesiumMap({
                 strokeDasharray="7 6"
               />
             ))}
+            {proposedRoutes.map((route, index) => (
+              <polyline
+                key={`proposal-${route.unitId}`}
+                points={route.coordinates
+                  .map((point) => project(point).join(","))
+                  .join(" ")}
+                fill="none"
+                stroke={previewRouteColor(index)}
+                strokeWidth="5"
+                strokeDasharray="14 7"
+              />
+            ))}
+            {proposedRoutes.map((route, index) => {
+              const [x, y] = project(route.coordinates.at(-1)!);
+              return (
+                <g key={`proposal-objective-${route.unitId}`}>
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r="12"
+                    fill="#102b34"
+                    stroke={previewRouteColor(index)}
+                    strokeWidth="4"
+                  />
+                  <text
+                    x={x}
+                    y={y - 20}
+                    textAnchor="middle"
+                    fill={previewRouteColor(index)}
+                    fontSize="14"
+                  >
+                    {route.previewKind === "draft" ? "Draft" : "Proposal"}{" "}
+                    {index + 1} · {route.unitName} · ETA{" "}
+                    {Math.ceil(route.etaSeconds)}s
+                  </text>
+                </g>
+              );
+            })}
             {snapshot.plannedRoutes.map((route) => {
               const [x, y] = project(route.objective.coordinates);
               return (
@@ -1262,6 +1370,11 @@ export function CesiumMap({
             <span>
               <i className="legend-plan" /> Simulated unit route
             </span>
+            {proposedRoutes.length > 0 && (
+              <span>
+                <i className="legend-proposal" /> Unconfirmed plan routes
+              </span>
+            )}
             <span>
               <i className="legend-objective" /> Unit objective
             </span>

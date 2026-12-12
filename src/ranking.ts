@@ -141,9 +141,14 @@ export function currentTrafficRoute(
   from: Coordinates,
   objective: Objective,
   traffic: OperatorView["trafficSegments"],
-): { seconds: number; congestedFraction: number } {
+): { seconds: number; congestedFraction: number; coordinates: Coordinates[] } {
   const start = graph.nearestNode(from);
-  if (start === objective.nodeId) return { seconds: 0, congestedFraction: 0 };
+  if (start === objective.nodeId)
+    return {
+      seconds: 0,
+      congestedFraction: 0,
+      coordinates: [from, objective.coordinates],
+    };
   const visibleLevels = new Map(traffic.map((item) => [item.id, item.level]));
   const costs = new Map<string, number>([[start, 0]]);
   const previous = new Map<string, { from: string; level: number }>();
@@ -156,13 +161,22 @@ export function currentTrafficRoute(
       let total = 0;
       let congested = 0;
       let cursor = node;
+      const nodes = [node];
       while (cursor !== start) {
         const step = previous.get(cursor)!;
         total++;
         if (step.level > 0) congested++;
         cursor = step.from;
+        nodes.push(cursor);
       }
-      return { seconds: cost, congestedFraction: congested / total };
+      return {
+        seconds: cost,
+        congestedFraction: congested / total,
+        coordinates: [
+          from,
+          ...nodes.reverse().map((id) => graph.nodes.get(id)!),
+        ],
+      };
     }
     for (const edge of graph.outgoing.get(node) ?? []) {
       // Unknown segments retain posted speed; no future traffic is inferred.
@@ -176,7 +190,66 @@ export function currentTrafficRoute(
       queue.push([next, edge.to]);
     }
   }
-  return { seconds: Infinity, congestedFraction: 0 };
+  return { seconds: Infinity, congestedFraction: 0, coordinates: [] };
+}
+
+// One operator-visible traffic search per unit for several named objectives.
+// The route and ETA contract matches currentTrafficRoute for each destination.
+export function currentTrafficRoutes(
+  graph: CoordinationGraph,
+  from: Coordinates,
+  objectives: readonly Objective[],
+  traffic: OperatorView["trafficSegments"],
+) {
+  const start = graph.nearestNode(from);
+  const visibleLevels = new Map(traffic.map((item) => [item.id, item.level]));
+  const costs = new Map<string, number>([[start, 0]]);
+  const previous = new Map<string, { from: string; level: number }>();
+  const queue: [number, string][] = [[0, start]];
+  const remaining = new Set(objectives.map((objective) => objective.nodeId));
+  const results = new Map<
+    string,
+    { seconds: number; congestedFraction: number; coordinates: Coordinates[] }
+  >();
+  while (queue.length && remaining.size) {
+    queue.sort((a, b) => b[0] - a[0]);
+    const [cost, node] = queue.pop()!;
+    if (cost !== costs.get(node)) continue;
+    if (remaining.delete(node)) {
+      let total = 0;
+      let congested = 0;
+      let cursor = node;
+      const nodes = [node];
+      while (cursor !== start) {
+        const step = previous.get(cursor)!;
+        total++;
+        if (step.level > 0) congested++;
+        cursor = step.from;
+        nodes.push(cursor);
+      }
+      const route = {
+        seconds: cost,
+        congestedFraction: total ? congested / total : 0,
+        coordinates: [
+          from,
+          ...nodes.reverse().map((id) => graph.nodes.get(id)!),
+        ],
+      };
+      for (const objective of objectives)
+        if (objective.nodeId === node) results.set(objective.id, route);
+    }
+    for (const edge of graph.outgoing.get(node) ?? []) {
+      const level = visibleLevels.get(edge.physicalId) ?? 0;
+      const factor = [1, 0.75, 0.5][level];
+      const next =
+        cost + edge.length / Math.max(2, (edge.speedKmh / 3.6) * factor);
+      if (next >= (costs.get(edge.to) ?? Infinity)) continue;
+      costs.set(edge.to, next);
+      previous.set(edge.to, { from: node, level });
+      queue.push([next, edge.to]);
+    }
+  }
+  return results;
 }
 
 export function rankingCandidates(
