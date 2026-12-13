@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Cesium from "cesium";
 import type { Coordinates } from "@recovery-console/core/model";
 import type { IncidentView } from "@recovery-console/core/incident/projection";
+import type { InterceptionPlan } from "@recovery-console/core/interception/plan";
 import { EntityLayer } from "../components/map/entityLayer";
 import { formatAge } from "./format";
 import { alignHeadingArrow } from "../components/map/direction";
@@ -9,7 +10,7 @@ import { VEHICLE_ENTITY_ID } from "../components/map/markers";
 import {
   degreePosition,
   fitDestination,
-  linePositions,
+  immediateLinePositions,
   marker,
 } from "../components/map/style";
 import {
@@ -196,7 +197,7 @@ const trailLayer = () =>
               {
                 id: `live-trail-${index}`,
                 polyline: {
-                  positions: linePositions(
+                  positions: immediateLinePositions(
                     segment.reports.map((report) => report.coordinates),
                     6,
                   ),
@@ -291,6 +292,89 @@ const objectiveLayer = () =>
       }),
   });
 
+/**
+ * The recommended interception plan, drawn as an ESTIMATE: dashed purple
+ * likely escape roads (thicker where more sampled routes go), dashed cyan
+ * recommended unit routes, and cyan cut-off rings. Nothing here is a report.
+ */
+type PlanInput = {
+  plan: InterceptionPlan | null;
+  show: boolean;
+  selectedUnit: string | null;
+};
+const PLAN_ROUTE = "#5fe0ff";
+const ESCAPE = "#c79bff";
+const planLayer = () =>
+  new EntityLayer<PlanInput>({
+    key: ({ plan, show, selectedUnit }) =>
+      !show || plan?.status !== "ready"
+        ? "hidden"
+        : JSON.stringify([
+            selectedUnit,
+            plan.basedOn.reportAgeSeconds,
+            plan.escapeEdges.length,
+            plan.recommendations.map((r) => [
+              r.unitId,
+              r.target.nodeId,
+              r.route.length,
+            ]),
+          ]),
+    build: ({ plan, show, selectedUnit }) => {
+      if (!show || plan?.status !== "ready") return [];
+      const escapes = plan.escapeEdges.map((edge, index) => ({
+        id: `live-plan-escape-${index}`,
+        polyline: {
+          positions: immediateLinePositions([edge.from, edge.to], 3),
+          width: 2 + edge.share * 7,
+          material: new Cesium.PolylineDashMaterialProperty({
+            color: color(ESCAPE, 0.3 + edge.share * 0.6),
+            dashLength: 10,
+          }),
+        },
+      }));
+      const routes = plan.recommendations.flatMap((r) => {
+        const selected = r.unitId === selectedUnit;
+        return [
+          {
+            id: `live-plan-route-${r.unitId}`,
+            polyline: {
+              positions: immediateLinePositions(r.route, 9),
+              width: selected ? 6 : 4,
+              material: new Cesium.PolylineDashMaterialProperty({
+                color: color(PLAN_ROUTE, selected ? 1 : 0.85),
+                dashLength: 16,
+              }),
+            },
+          },
+          {
+            id: `live-plan-target-${r.unitId}`,
+            position: degreePosition(r.target.coordinates, 10),
+            point: {
+              pixelSize: selected ? 16 : 13,
+              color: color("#0c1421", 0.6),
+              outlineColor: color(PLAN_ROUTE),
+              outlineWidth: 3,
+              disableDepthTestDistance: Infinity,
+            },
+            label: {
+              text: selected
+                ? `${r.unitName} cut-off · ${r.target.name}`
+                : `${r.unitName} cut-off`,
+              font: "600 12px sans-serif",
+              fillColor: color(PLAN_ROUTE),
+              showBackground: true,
+              backgroundColor: color("#0c1421", 0.85),
+              verticalOrigin: Cesium.VerticalOrigin.TOP,
+              pixelOffset: new Cesium.Cartesian2(0, 12),
+              disableDepthTestDistance: Infinity,
+            },
+          },
+        ];
+      });
+      return [...escapes, ...routes];
+    },
+  });
+
 const focusPoints = (view: IncidentView | null): Coordinates[] =>
   view
     ? [
@@ -312,8 +396,13 @@ export function LiveMap({
   onSelectUnit,
   picking,
   onPick,
+  plan,
+  showPlan,
 }: {
   view: IncidentView | null;
+  /** Recommended interception plan (an estimate), drawn when showPlan. */
+  plan: InterceptionPlan | null;
+  showPlan: boolean;
   simulated: boolean;
   selectedUnit: string | null;
   onSelectUnit: (unitId: string) => void;
@@ -327,6 +416,7 @@ export function LiveMap({
     trail: trailLayer(),
     sightings: sightingLayer(),
     objectives: objectiveLayer(),
+    plan: planLayer(),
   }));
   const latest = useRef(view);
   const preRender = useRef(() => {
@@ -384,14 +474,26 @@ export function LiveMap({
     layers.trail.sync(viewer, view);
     layers.sightings.sync(viewer, view);
     layers.objectives.sync(viewer, { view, selectedUnit });
+    layers.plan.sync(viewer, { plan, show: showPlan, selectedUnit });
     if (!fitted.current && view.lastConfirmedReport) {
       fitted.current = true;
       fit();
     }
-    viewer.scene.requestRender();
+    // Lines are built asynchronously and the map renders only on request, so
+    // keep requesting frames briefly until the new geometry has been drawn.
+    let frames = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const renderUntilDrawn = () => {
+      if (viewer.isDestroyed()) return;
+      viewer.scene.requestRender();
+      if (frames++ < 20 || (!viewer.dataSourceDisplay.ready && frames < 80))
+        timer = setTimeout(renderUntilDrawn, 100);
+    };
+    renderUntilDrawn();
+    return () => clearTimeout(timer);
     // fit reads refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, selectedUnit, ready, layers, viewerRef]);
+  }, [view, selectedUnit, ready, layers, viewerRef, plan, showPlan]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
@@ -443,6 +545,20 @@ export function LiveMap({
           Aerial map
         </button>
       </div>
+      {showPlan && plan?.status === "ready" && (
+        <div className="live-map-legend" aria-label="Interception plan legend">
+          <strong>Interception plan · estimate</strong>
+          <span>
+            <i className="swatch escape" /> Likely escape routes
+          </span>
+          <span>
+            <i className="swatch route" /> Recommended unit routes
+          </span>
+          <span>
+            <i className="swatch target" /> Cut-off points
+          </span>
+        </div>
+      )}
       {picking && (
         <p className="live-map-hint" role="status">
           Click the map to choose the objective location

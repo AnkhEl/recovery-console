@@ -142,6 +142,42 @@ How we build it, and how it stays safe:
 - **Measure it.** The simulator harness tests every version of the
   recommendations against many simulated chases before it ships.
 
+#### Version 1 (built)
+
+The live console shows an **Interception plan · recommended** section and draws
+the plan on the map as an estimate:
+
+- From the vehicle's last confirmed report it samples 400 plausible escape
+  routes on the road network over the next 3 minutes. The sampling follows
+  one-way streets, prefers going straight and faster roads, and assumes the
+  vehicle drives 25% faster than typical road speed. Faint purple dashed lines
+  on the map show the likely escape roads.
+- For each unit with a fresh position (30 s or newer) it finds the fastest
+  legal route to every junction. A unit can cut off a route at a junction only
+  if it gets there at least 10 s before the vehicle could.
+- It assigns units one at a time. Each next unit takes the junction that closes
+  off the most escape routes not yet covered, so units spread across different
+  routes instead of all going the same way. It shows each unit's cut-off
+  junction, its legal route (cyan dashed lines), both arrival times, and the
+  share of escape routes the plan closes off.
+- The operator issues each recommendation as an order, or all at once.
+  Simulated crews acknowledge the order and drive to the junction.
+- It gives no plan when the report is older than 150 s or outside the mapped
+  network, and says why. During signal loss it offers no junction the vehicle
+  may already have passed.
+
+Limits of version 1:
+
+- It uses typical road speeds, with no live traffic.
+- The road network is a frozen OpenStreetMap extract of Sandton, with no turn
+  restrictions.
+- It knows nothing of the driver's intent.
+- The safety margin is fixed.
+
+Next: real routing (OSRM or Valhalla) and a traffic feed (TomTom traffic flow
+through a server-side proxy, as God's Eye View does), then the simulator
+harness that measures how often the plan would have contained the vehicle.
+
 ## Phased roadmap
 
 - **Phase 0, reframe and restructure:**
@@ -172,9 +208,9 @@ How we build it, and how it stays safe:
   - South Africa hosting and POPIA.
   - Contracted map and routing.
   - Monitoring.
-- **Coordinated interception (headline capability, section 7):** a first
-  version in the live console on the simulated feed as soon as sign-in exists,
-  so the demo shows it. Then real routing, traffic and field-app crews.
+- **Coordinated interception (headline capability, section 7):** version 1 is
+  built in the live console on the simulated feed. Next come real routing,
+  traffic and field-app crews.
 - **Phase 4:**
   - ANPR integration.
   - Richer decision support, evaluated in the simulator harness before shipping.

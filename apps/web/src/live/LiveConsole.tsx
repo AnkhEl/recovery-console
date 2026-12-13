@@ -27,6 +27,11 @@ import {
 import { formatAge } from "./format";
 import { LiveMap, UNIT_REPORT_STALE_SECONDS } from "./LiveMap";
 import { useLiveIncident, type StreamStatus } from "./useLiveIncident";
+import { useInterceptionPlan } from "./useInterceptionPlan";
+import type {
+  InterceptionPlan,
+  UnitRecommendation,
+} from "@recovery-console/core/interception/plan";
 import "./live.css";
 
 /** Wall-clock time in the operator's time zone, to the second. */
@@ -268,6 +273,8 @@ function IncidentScreen({
   onBack: () => void;
 }) {
   const { view, status, error, simulated } = useLiveIncident(api, incidentId);
+  const plan = useInterceptionPlan(view);
+  const [showPlan, setShowPlan] = useState(true);
   const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [objective, setObjective] = useState<Coordinates | null>(null);
@@ -300,11 +307,23 @@ function IncidentScreen({
         onSelectUnit={setSelectedUnit}
         picking={picking}
         onPick={onPick}
+        plan={plan}
+        showPlan={showPlan}
       />
       <aside className="live-panel" aria-label="Incident details">
         {view && (
           <>
             <VehicleSection view={view} />
+            {view.status === "open" && (
+              <InterceptionSection
+                api={api}
+                view={view}
+                plan={plan}
+                showPlan={showPlan}
+                onShowPlan={setShowPlan}
+                onSelectUnit={setSelectedUnit}
+              />
+            )}
             <UnitsSection
               api={api}
               view={view}
@@ -382,6 +401,149 @@ function VehicleSection({ view }: { view: IncidentView }) {
           </dl>
         </>
       )}
+    </section>
+  );
+}
+
+const percent = (share: number) => `${Math.round(share * 100)}%`;
+
+/**
+ * Recommended positions for every unit, so that together they close off the
+ * vehicle's likely escape routes. An estimate: the operator decides, and a
+ * recommendation becomes an order only when issued here.
+ */
+function InterceptionSection({
+  api,
+  view,
+  plan,
+  showPlan,
+  onShowPlan,
+  onSelectUnit,
+}: {
+  api: IncidentApi;
+  view: IncidentView;
+  plan: InterceptionPlan | null;
+  showPlan: boolean;
+  onShowPlan: (show: boolean) => void;
+  onSelectUnit: (unitId: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const issue = async (recommendations: UnitRecommendation[]) => {
+    setBusy(true);
+    setError("");
+    try {
+      for (const r of recommendations)
+        await api.append(view.incidentId, {
+          type: "order.issued",
+          payload: {
+            orderId: crypto.randomUUID(),
+            unitId: r.unitId,
+            objective: {
+              name: r.target.name,
+              coordinates: [r.target.coordinates[0], r.target.coordinates[1]],
+            },
+          },
+        });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const pending =
+    plan?.status === "ready"
+      ? plan.recommendations.filter((r) => !r.alreadyOrdered)
+      : [];
+  return (
+    <section aria-labelledby="plan-heading" className="live-plan">
+      <h3 id="plan-heading">Interception plan · recommended</h3>
+      <label className="live-check">
+        <input
+          type="checkbox"
+          checked={showPlan}
+          onChange={(event) => onShowPlan(event.target.checked)}
+        />{" "}
+        Show on map
+      </label>
+      {!plan ? (
+        <p>Loading the road network…</p>
+      ) : plan.status === "unavailable" ? (
+        <p>{plan.reason}</p>
+      ) : (
+        <>
+          <p className="coverage">
+            {plan.recommendations.length
+              ? `Together these positions close off about ${percent(plan.coverage)} of the vehicle's likely escape routes over the next ${Math.round(plan.basedOn.horizonSeconds / 60)} minutes.`
+              : "No unit can reach an escape route before the vehicle could. Keep units available and wait for a new report or sighting."}
+          </p>
+          <p className="live-note">
+            Estimate from the last confirmed report (
+            {formatAge(plan.basedOn.reportAgeSeconds)} old
+            {plan.basedOn.signalLost ? ", signal lost" : ""}) and the road
+            network, including one-way streets. Uses typical road speeds; live
+            traffic is not included yet.
+          </p>
+          <ul>
+            {plan.recommendations.map((r) => (
+              <li key={r.unitId}>
+                <span className="role">{r.role}</span>
+                <button
+                  type="button"
+                  className="link"
+                  onClick={() => onSelectUnit(r.unitId)}
+                >
+                  {r.unitName} → {r.target.name}
+                </button>
+                <span className="timing">
+                  {r.unitEtaSeconds < 5
+                    ? "Unit already there"
+                    : `Unit there in ~${formatAge(r.unitEtaSeconds)}`}{" "}
+                  · vehicle earliest ~{formatAge(r.vehicleEarliestSeconds)} ·
+                  closes off ~{percent(r.share)}
+                </span>
+                {r.alreadyOrdered ? (
+                  <span className="done">Ordered</span>
+                ) : (
+                  <div className="actions">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => issue([r])}
+                    >
+                      Issue order
+                    </button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+          {plan.recommendations.length > 1 && (
+            <button
+              type="button"
+              disabled={busy || pending.length === 0}
+              onClick={() => issue(pending)}
+            >
+              {pending.length
+                ? `Issue all ${pending.length} recommended orders`
+                : "All recommended orders issued"}
+            </button>
+          )}
+          {plan.unassigned.length > 0 && (
+            <p className="live-note">
+              Not assigned:{" "}
+              {plan.unassigned
+                .map((u) => `${u.unitName} (${u.reason})`)
+                .join("; ")}
+            </p>
+          )}
+          <p className="live-note">
+            Positions are ahead of the vehicle, to contain it. Do not pursue;
+            crews choose a safe way to get there.
+          </p>
+        </>
+      )}
+      {error && <p role="alert">{error}</p>}
     </section>
   );
 }

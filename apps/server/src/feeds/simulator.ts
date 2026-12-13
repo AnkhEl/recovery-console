@@ -91,13 +91,27 @@ for (const unit of initial.units)
 
 // Operator orders → simulator actions, at the scenario second they arrive.
 let second = 0;
-const nearestObjective = ([lon, lat]: readonly [number, number]) =>
-  graph.objectives.reduce((best, objective) =>
-    Math.hypot(objective.coordinates[0] - lon, objective.coordinates[1] - lat) <
-    Math.hypot(best.coordinates[0] - lon, best.coordinates[1] - lat)
-      ? objective
-      : best,
-  );
+/**
+ * The simulator objective for an ordered location: a configured junction at
+ * that spot when there is one (it has observation approaches), otherwise the
+ * nearest road-network node, added as an ad-hoc objective so simulated units
+ * can be sent anywhere on the map (for example recommended cut-offs).
+ */
+const objectiveFor = (name: string, coordinates: readonly [number, number]) => {
+  const nodeId = graph.nearestNode([coordinates[0], coordinates[1]]);
+  const existing =
+    graph.objectives.find((o) => o.nodeId === nodeId) ??
+    graph.objectives.find((o) => o.name === name);
+  if (existing) return existing;
+  const objective = {
+    id: `node-${nodeId}`,
+    name,
+    nodeId,
+    coordinates: graph.nodes.get(nodeId)!,
+  };
+  graph.objectives.push(objective);
+  return objective;
+};
 const simulatedUnitIds = new Set(initial.units.map((unit) => unit.unitId));
 const pendingAcks = new Map<
   string,
@@ -117,10 +131,10 @@ stream.addEventListener("message", (message) => {
     const { orderId, unitId } = event.payload;
     // Only this feed's own simulated units answer; others are not ours.
     if (!simulatedUnitIds.has(unitId)) return;
-    // A named junction the simulator knows wins; otherwise the nearest one.
-    const objective =
-      graph.objectives.find((o) => o.name === event.payload.objective.name) ??
-      nearestObjective(event.payload.objective.coordinates);
+    const objective = objectiveFor(
+      event.payload.objective.name,
+      event.payload.objective.coordinates,
+    );
     // A newer order replaces one that was not yet acknowledged.
     for (const [pendingId, pending] of pendingAcks)
       if (pending.unitId === unitId) {

@@ -77,6 +77,12 @@ Estimates are **calculated in projections, never stored as reports**.
 
 - `packages/core/src/incident/`: event types, validation, projection. Pure,
   shared by server, console and field app.
+- `packages/core/src/routing/roadNetwork.ts`: directed road network (one-way
+  streets are edges in one direction), placing a report on the road it
+  travels, and fastest legal travel times. Pure.
+- `packages/core/src/interception/plan.ts`: coordinated interception plan
+  from an `IncidentView` (see product direction, section 7). Pure and
+  deterministic for the same inputs; its output is an estimate, never a report.
 - `apps/server`: Fastify, PostgreSQL + PostGIS, WebSocket stream,
   authentication, one organisation per client with data kept separate.
 

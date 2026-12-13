@@ -293,3 +293,86 @@
   color: var(--muted);
   font-size: 0.9rem;
 }
+.live-map-legend {
+  position: absolute;
+  right: 0.75rem;
+  bottom: 2.5rem;
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 6px;
+  background: #0c1421e6;
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+.live-map-legend .swatch {
+  display: inline-block;
+  width: 22px;
+  height: 0;
+  margin-right: 0.4rem;
+  vertical-align: middle;
+  border-top: 3px dashed;
+}
+.live-map-legend .swatch.escape {
+  border-color: #c79bff;
+}
+.live-map-legend .swatch.route {
+  border-color: #5fe0ff;
+}
+.live-map-legend .swatch.target {
+  width: 10px;
+  height: 10px;
+  border: 3px solid #5fe0ff;
+  border-radius: 50%;
+}
+.live-plan li {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.88rem;
+}
+.live-plan .role {
+  color: #5fe0ff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.live-plan .timing {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.live-plan .coverage {
+  font-size: 0.95rem;
+}
+.live-plan .actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.4rem;
+}
+.live-plan .done {
+  color: var(--mint);
+  font-size: 0.85rem;
+}
+.live-check {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 0.3rem;
+}
+.live-check input {
+  width: auto;
+}
+.live-plan li .link {
+  padding: 0;
+  text-align: left;
+  font-weight: 600;
+  color: var(--text);
+}
+.live-plan ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0;
+}

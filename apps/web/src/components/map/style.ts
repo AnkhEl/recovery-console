@@ -14,6 +14,20 @@ export const linePositions = (
     coordinates.flatMap((point) => [point[0], point[1], height]),
   );
 
+/**
+ * Line positions Cesium draws at once, in the frame they are added. Constant
+ * positions are instead built in a background worker, which on a slow device
+ * may not finish before a live layer replaces the line again, so it never
+ * appears. Use for layers rebuilt as reports arrive.
+ */
+export const immediateLinePositions = (
+  coordinates: readonly Coordinates[],
+  height: number,
+) => {
+  const positions = linePositions(coordinates, height);
+  return new Cesium.CallbackProperty(() => positions, false);
+};
+
 /** Distinct colour per unconfirmed plan route; shared by Cesium and the diagram. */
 export const previewRouteColor = (index: number) =>
   `hsl(${Math.round((42 + index * 137.508) % 360)}, 82%, 70%)`;
