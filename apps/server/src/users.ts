@@ -63,6 +63,7 @@ type UserRow = {
   shift_id?: string | null;
   unit_id?: string | null;
   unit_name?: string | null;
+  shift_started_at?: Date | null;
 };
 const toSessionUser = (row: UserRow): SessionUser => ({
   userId: row.id,
@@ -72,8 +73,13 @@ const toSessionUser = (row: UserRow): SessionUser => ({
   organisationId: row.organisation_id,
   organisationName: row.organisation_name,
   shift:
-    row.shift_id && row.unit_id && row.unit_name
-      ? { shiftId: row.shift_id, unitId: row.unit_id, unitName: row.unit_name }
+    row.shift_id && row.unit_id && row.unit_name && row.shift_started_at
+      ? {
+          shiftId: row.shift_id,
+          unitId: row.unit_id,
+          unitName: row.unit_name,
+          startedAt: row.shift_started_at.toISOString(),
+        }
       : null,
 });
 
@@ -117,7 +123,8 @@ export async function sessionUser(
   const { rows } = await db.query<UserRow>(
     `SELECT u.id, u.name, u.email, u.role, u.organisation_id,
             o.name AS organisation_name,
-            sh.id AS shift_id, un.id AS unit_id, un.name AS unit_name
+            sh.id AS shift_id, sh.started_at AS shift_started_at,
+            un.id AS unit_id, un.name AS unit_name
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        JOIN organisations o ON o.id = u.organisation_id

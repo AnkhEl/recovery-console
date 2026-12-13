@@ -63,15 +63,21 @@ export async function startShift(
   if (!unit) throw new UnknownUnitError("No such unit in your organisation");
   await endShift(db, session);
   const shiftId = `shf_${randomUUID()}`;
-  await db.query(
-    "INSERT INTO unit_shifts (id, user_id, unit_id) VALUES ($1, $2, $3)",
+  const { rows } = await db.query<{ started_at: Date }>(
+    `INSERT INTO unit_shifts (id, user_id, unit_id) VALUES ($1, $2, $3)
+     RETURNING started_at`,
     [shiftId, user.userId, unit.unitId],
   );
   await db.query("UPDATE sessions SET shift_id = $1 WHERE token_hash = $2", [
     shiftId,
     hashToken(session),
   ]);
-  return { shiftId, unitId: unit.unitId, unitName: unit.name };
+  return {
+    shiftId,
+    unitId: unit.unitId,
+    unitName: unit.name,
+    startedAt: rows[0].started_at.toISOString(),
+  };
 }
 
 /** End the session's shift, if it has one. */

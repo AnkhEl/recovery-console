@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
+    "@expo/vector-icons": "^15.0.2",
     "@recovery-console/core": "*",
     "expo": "~58.1.3",
     "expo-linear-gradient": "~58.0.4",

@@ -24,27 +24,33 @@ import { FieldApi } from "./api";
 /** The product mark: units (dots) closing in on a vehicle (centre). */
 export function BrandMark({ size = 48 }: { size?: number }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 48 48" accessible={false}>
-      <Defs>
-        <SvgGradient id="ring" x1="0" y1="0" x2="1" y2="1">
-          <Stop offset="0" stopColor="#5fe0ff" />
-          <Stop offset="1" stopColor="#65dec7" />
-        </SvgGradient>
-      </Defs>
-      <Circle
-        cx="24"
-        cy="24"
-        r="17"
-        fill="none"
-        stroke="url(#ring)"
-        strokeWidth="3"
-        strokeDasharray="20 6.7"
-      />
-      <Circle cx="24" cy="24" r="5" fill="#ff6b62" />
-      <Circle cx="24" cy="4.5" r="3.2" fill="#5fe0ff" />
-      <Circle cx="41" cy="33.5" r="3.2" fill="#5fe0ff" />
-      <Circle cx="7" cy="33.5" r="3.2" fill="#5fe0ff" />
-    </Svg>
+    <View
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Svg width={size} height={size} viewBox="0 0 48 48">
+        <Defs>
+          <SvgGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+            <Stop offset="0" stopColor="#5fe0ff" />
+            <Stop offset="1" stopColor="#65dec7" />
+          </SvgGradient>
+        </Defs>
+        <Circle
+          cx="24"
+          cy="24"
+          r="17"
+          fill="none"
+          stroke="url(#ring)"
+          strokeWidth="3"
+          strokeDasharray="20 6.7"
+        />
+        <Circle cx="24" cy="24" r="5" fill="#ff6b62" />
+        <Circle cx="24" cy="4.5" r="3.2" fill="#5fe0ff" />
+        <Circle cx="41" cy="33.5" r="3.2" fill="#5fe0ff" />
+        <Circle cx="7" cy="33.5" r="3.2" fill="#5fe0ff" />
+      </Svg>
+    </View>
   );
 }
 

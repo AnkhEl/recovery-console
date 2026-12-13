@@ -159,7 +159,13 @@ export type SessionUser = {
   shift?: Shift | null;
 };
 
-export type Shift = { shiftId: string; unitId: string; unitName: string };
+export type Shift = {
+  shiftId: string;
+  unitId: string;
+  unitName: string;
+  /** When the crew member started this shift (server time). */
+  startedAt: string;
+};
 
 /** A unit the organisation has registered. */
 export type RegisteredUnit = { unitId: string; name: string };
