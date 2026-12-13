@@ -47,7 +47,15 @@ Rules that do not change:
 
 Each phase ends with something a client can see working.
 
-### Phase 0: measurement foundation (start here, about 1 to 2 weeks)
+### Phase 0: measurement foundation (built, December 2026)
+
+Built: outcomes recorded when closing (required for people closing an
+incident), key moments, real-time delays and unit freshness, the Outcomes
+page with live and simulated incidents apart, and the CSV export. The
+measures are computed in `packages/core/src/metrics/incidentMetrics.ts`.
+Not built yet: **containment** (every likely escape route covered), which
+needs the interception plan replayed over the incident's history; it follows
+with phase 3.
 
 Every incident from now on should count towards the proof.
 

@@ -2,7 +2,12 @@
 // fields (sequence, recordedAt, serverReceiptTimestamp, actor, source,
 // organisation) are deliberately absent: a client cannot set or forge them.
 import { z } from "zod";
-import type { Actor, IncidentEventType } from "./events";
+import {
+  INCIDENT_RESULTS,
+  RECOVERED_RESULTS,
+  type Actor,
+  type IncidentEventType,
+} from "./events";
 
 const isoTime = z.iso.datetime({ offset: true });
 const coordinates = z.tuple([
@@ -51,7 +56,21 @@ export type IncidentSummary = {
 export const appendEventRequest = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("incident.closed"),
-    payload: z.object({ reason: z.string().min(1).max(500) }),
+    payload: z.object({
+      reason: z.string().min(1).max(500),
+      outcome: z
+        .object({
+          result: z.enum(INCIDENT_RESULTS),
+          recoveredAt: isoTime.nullable(),
+        })
+        .refine(
+          (outcome) =>
+            (outcome.recoveredAt !== null) ===
+            RECOVERED_RESULTS.includes(outcome.result),
+          "A recovery time is given for, and only for, a recovery",
+        )
+        .optional(),
+    }),
   }),
   z.object({ type: z.literal("vehicle.device_report"), payload: deviceReport }),
   z.object({

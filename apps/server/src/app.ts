@@ -22,6 +22,13 @@ import {
   startSession,
 } from "./users";
 import { endShift, listUnits, startShift, UnknownUnitError } from "./units";
+import {
+  measureIncidents,
+  outcomesQuery,
+  outcomesRange,
+  outcomesReport,
+} from "./metrics";
+import { metricsCsv } from "@recovery-console/core/metrics/incidentMetrics";
 import type { Database } from "./db";
 import {
   EventStore,
@@ -282,6 +289,50 @@ export async function buildApp(db: Database) {
     const organisationId =
       request.user?.organisationId ?? request.caller.organisationId;
     return { units: await listUnits(db, organisationId) };
+  });
+
+  // Outcome and real-time measures, for people in the control room only.
+  const consoleUser = (request: FastifyRequest) => {
+    if (
+      !request.user ||
+      request.fieldSession ||
+      !CONSOLE_ROLES.includes(request.user.role)
+    )
+      throw new ForbiddenError("Outcomes are for console users");
+    return request.user;
+  };
+  app.get("/v1/metrics/outcomes", async (request) => {
+    const user = consoleUser(request);
+    const range = outcomesRange(outcomesQuery.parse(request.query));
+    const { incidents, truncated } = await measureIncidents(
+      db,
+      user.organisationId,
+      range,
+    );
+    return outcomesReport(incidents, range, truncated);
+  });
+  app.get("/v1/metrics/outcomes.csv", async (request, reply) => {
+    const user = consoleUser(request);
+    const query = outcomesQuery.parse(request.query);
+    const range = outcomesRange(query);
+    const include = query.include ?? "live";
+    const { incidents } = await measureIncidents(
+      db,
+      user.organisationId,
+      range,
+    );
+    const chosen = incidents.filter((incident) =>
+      include === "all"
+        ? true
+        : incident.simulated === (include === "simulated"),
+    );
+    return reply
+      .header("content-type", "text/csv; charset=utf-8")
+      .header(
+        "content-disposition",
+        `attachment; filename="outcomes-${include}-${range.from}-to-${range.to}.csv"`,
+      )
+      .send(metricsCsv(chosen));
   });
 
   // Start (or switch) the crew member's shift on a unit.

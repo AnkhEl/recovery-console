@@ -80,7 +80,51 @@ export type IncidentOpened = EventBase<
     expectedReportIntervalSeconds: number;
   }
 >;
-export type IncidentClosed = EventBase<"incident.closed", { reason: string }>;
+/** How an incident ended. Recorded by the person who closes it. */
+export const INCIDENT_RESULTS = [
+  "recovered",
+  "recovered_apprehended",
+  "lost",
+  "called_off",
+  "false_alarm",
+  "other",
+] as const;
+export type IncidentResult = (typeof INCIDENT_RESULTS)[number];
+
+/** Results that count as the vehicle being recovered. */
+export const RECOVERED_RESULTS: readonly IncidentResult[] = [
+  "recovered",
+  "recovered_apprehended",
+];
+
+export const RESULT_LABEL: Record<IncidentResult, string> = {
+  recovered: "Recovered",
+  recovered_apprehended: "Recovered, suspects apprehended",
+  lost: "Vehicle lost",
+  called_off: "Called off",
+  false_alarm: "False alarm",
+  other: "Other",
+};
+
+export type IncidentOutcome = {
+  result: IncidentResult;
+  /**
+   * When the vehicle was recovered, as reported by the person closing the
+   * incident: neither a device time nor a server receipt time. Null unless
+   * the result is a recovery.
+   */
+  recoveredAt: IsoTime | null;
+};
+
+export type IncidentClosed = EventBase<
+  "incident.closed",
+  {
+    /** A short summary in the closer's words. */
+    reason: string;
+    /** Absent on incidents closed before outcomes were recorded. */
+    outcome?: IncidentOutcome;
+  }
+>;
 export type VehicleDeviceReported = EventBase<
   "vehicle.device_report",
   DeviceReport

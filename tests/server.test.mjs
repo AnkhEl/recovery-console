@@ -289,6 +289,122 @@ it("lists incidents with their vehicle, source, units and activity", async () =>
   assert(Date.parse(item.lastActivityAt) >= Date.parse(item.openedAt));
 });
 
+it("people record an outcome when closing, with a sensible recovery time", async () => {
+  const id = await openIncident();
+  const close = (payload) =>
+    call(tokens.supervisor, "POST", `/v1/incidents/${id}/events`, {
+      type: "incident.closed",
+      payload,
+    });
+  assert.equal((await close({ reason: "Done" })).statusCode, 422);
+  const future = new Date(Date.now() + 10 * 60_000).toISOString();
+  assert.equal(
+    (
+      await close({
+        reason: "Done",
+        outcome: { result: "recovered", recoveredAt: future },
+      })
+    ).statusCode,
+    422,
+  );
+  assert.equal(
+    (
+      await close({
+        reason: "Done",
+        outcome: { result: "lost", recoveredAt: new Date().toISOString() },
+      })
+    ).statusCode,
+    400,
+  );
+  assert.equal(
+    (
+      await close({
+        reason: "Done",
+        outcome: { result: "recovered", recoveredAt: new Date().toISOString() },
+      })
+    ).statusCode,
+    201,
+  );
+});
+
+it("reports outcomes with live and simulated incidents kept apart", async () => {
+  const opened = await call(tokens.operator, "POST", "/v1/incidents", {
+    title: "Live theft",
+    vehicle: { label: "CA 1", description: "" },
+    expectedReportIntervalSeconds: 10,
+  });
+  assert.equal(opened.statusCode, 201, opened.body);
+  const liveId = opened.json().incidentId;
+  const simulatedId = await openIncident();
+  for (const [id, outcome] of [
+    [liveId, { result: "recovered", recoveredAt: new Date().toISOString() }],
+    [simulatedId, { result: "lost", recoveredAt: null }],
+  ])
+    assert.equal(
+      (
+        await call(tokens.supervisor, "POST", `/v1/incidents/${id}/events`, {
+          type: "incident.closed",
+          payload: { reason: "Closed", outcome },
+        })
+      ).statusCode,
+      201,
+    );
+
+  const response = await call(tokens.operator, "GET", "/v1/metrics/outcomes");
+  assert.equal(response.statusCode, 200, response.body);
+  const report = response.json();
+  const live = report.incidents.find((i) => i.incidentId === liveId);
+  const simulated = report.incidents.find((i) => i.incidentId === simulatedId);
+  assert.equal(live.simulated, false);
+  assert.equal(live.result, "recovered");
+  assert.equal(simulated.simulated, true);
+  assert.equal(simulated.result, "lost");
+  assert.equal(
+    report.live.summary.incidents,
+    report.incidents.filter((i) => !i.simulated).length,
+  );
+  assert.equal(
+    report.simulated.summary.incidents,
+    report.incidents.filter((i) => i.simulated).length,
+  );
+  assert(report.live.summary.byResult.recovered >= 1);
+  assert(report.simulated.summary.byResult.lost >= 1);
+
+  const csv = await call(tokens.operator, "GET", "/v1/metrics/outcomes.csv");
+  assert.equal(csv.statusCode, 200);
+  assert.match(csv.headers["content-type"], /text\/csv/);
+  assert(csv.body.includes(liveId));
+  assert(!csv.body.includes(simulatedId));
+  const simCsv = await call(
+    tokens.operator,
+    "GET",
+    "/v1/metrics/outcomes.csv?include=simulated",
+  );
+  assert(simCsv.body.includes(simulatedId));
+
+  const none = await call(
+    tokens.operator,
+    "GET",
+    "/v1/metrics/outcomes?from=2099-01-01&to=2099-01-31",
+  );
+  assert.equal(none.json().incidents.length, 0);
+  assert.equal(none.json().live.summary.recoveryRate, null);
+  assert.equal(
+    (await call(tokens.operator, "GET", "/v1/metrics/outcomes?from=soon"))
+      .statusCode,
+    400,
+  );
+  // Machine tokens and other organisations see nothing of these.
+  assert.equal(
+    (await call(tokens.simulator, "GET", "/v1/metrics/outcomes")).statusCode,
+    403,
+  );
+  const other = (
+    await call(tokens.otherOrg, "GET", "/v1/metrics/outcomes")
+  ).json();
+  assert(!other.incidents.some((i) => i.incidentId === liveId));
+});
+
 it("the log is append-only in the database", async () => {
   const id = await openIncident();
   await assert.rejects(
@@ -311,7 +427,10 @@ it("a closed incident accepts no more events", async () => {
     `/v1/incidents/${id}/events`,
     {
       type: "incident.closed",
-      payload: { reason: "Vehicle recovered (simulated)" },
+      payload: {
+        reason: "Vehicle recovered (simulated)",
+        outcome: { result: "recovered", recoveredAt: new Date().toISOString() },
+      },
     },
   );
   assert.equal(close.statusCode, 201);
@@ -488,7 +607,13 @@ it("orders record the signed-in person; only supervisors close incidents", async
   assert.equal(order.json().event.actor.kind, "operator");
   assert.equal(order.json().event.actor.name, "Op One");
   assert.equal(order.json().event.source, "console");
-  const close = { type: "incident.closed", payload: { reason: "Recovered" } };
+  const close = {
+    type: "incident.closed",
+    payload: {
+      reason: "Recovered",
+      outcome: { result: "recovered", recoveredAt: new Date().toISOString() },
+    },
+  };
   assert.equal(
     (await call(tokens.operator, "POST", `/v1/incidents/${id}/events`, close))
       .statusCode,

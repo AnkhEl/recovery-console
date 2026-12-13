@@ -10,6 +10,13 @@ import type {
 
 import type { IncidentSummary } from "@recovery-console/core/incident/schemas";
 export type { IncidentSummary };
+import type { OutcomesReport } from "@recovery-console/core/metrics/incidentMetrics";
+
+/** Address of the CSV export, for a download link (the cookie goes with it). */
+export const outcomesCsvUrl = (
+  range: { from: string; to: string },
+  include: "live" | "simulated",
+) => `/v1/metrics/outcomes.csv?${new URLSearchParams({ ...range, include })}`;
 
 export class ApiError extends Error {
   constructor(
@@ -71,6 +78,12 @@ export class IncidentApi {
     return this.request<{ incidents: IncidentSummary[] }>("/v1/incidents").then(
       (body) => body.incidents,
     );
+  }
+
+  /** Outcome and real-time measures for incidents opened in a date range. */
+  outcomes(range: { from: string; to: string }) {
+    const query = new URLSearchParams(range);
+    return this.request<OutcomesReport>(`/v1/metrics/outcomes?${query}`);
   }
 
   /** The organisation's registered units. */

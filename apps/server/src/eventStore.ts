@@ -25,7 +25,7 @@ export class InvalidEventError extends Error {}
 /** Device clocks drift; a report may claim to be at most this far ahead. */
 const MAX_DEVICE_CLOCK_AHEAD_MS = 5000;
 
-type EventRow = {
+export type EventRow = {
   incident_id: string;
   sequence: number;
   event_id: string;
@@ -37,7 +37,7 @@ type EventRow = {
   payload: IncidentEvent["payload"];
 };
 
-const toEvent = (row: EventRow) =>
+export const toEvent = (row: EventRow) =>
   ({
     type: row.type,
     eventId: row.event_id,
@@ -49,6 +49,30 @@ const toEvent = (row: EventRow) =>
     source: row.source,
     payload: row.payload,
   }) as IncidentEvent;
+
+/** Slack for a recovery time entered to the minute, and for clock skew. */
+const RECOVERY_TIME_TOLERANCE_MS = 60_000;
+
+/** A reported recovery time falls between opening the incident and now. */
+async function assertRecoveryTimeInRange(
+  client: import("pg").PoolClient,
+  incidentId: string,
+  recoveredAt: string | null,
+) {
+  if (!recoveredAt) return;
+  const { rows } = await client.query<{ opened_at: Date }>(
+    "SELECT opened_at FROM incidents WHERE id = $1",
+    [incidentId],
+  );
+  const recovered = Date.parse(recoveredAt);
+  const opened = rows[0]?.opened_at.getTime() ?? 0;
+  if (recovered < opened - RECOVERY_TIME_TOLERANCE_MS)
+    throw new InvalidEventError(
+      "The recovery time is before the incident was opened",
+    );
+  if (recovered > Date.now() + RECOVERY_TIME_TOLERANCE_MS)
+    throw new InvalidEventError("The recovery time is in the future");
+}
 
 /** A unit, or a crew member for their unit, may only report or sight as that unit. */
 function assertUnitActsAsItself(caller: Caller, request: AppendEventRequest) {
@@ -210,6 +234,16 @@ export class EventStore {
         `A ${caller.role} may not append ${request.type}; ask a supervisor`,
       );
     assertUnitActsAsItself(caller, request);
+    // People closing an incident record how it ended: the outcome measures
+    // depend on it. Feeds such as the simulator may close without one.
+    if (
+      request.type === "incident.closed" &&
+      !request.payload.outcome &&
+      caller.actor.kind === "operator"
+    )
+      throw new InvalidEventError(
+        "Record how the incident ended (its outcome) when closing it",
+      );
     if (
       (request.type === "vehicle.device_report" ||
         request.type === "unit.device_report") &&
@@ -243,6 +277,12 @@ export class EventStore {
           caller,
           incidentId,
           request.payload.orderId,
+        );
+      if (request.type === "incident.closed")
+        await assertRecoveryTimeInRange(
+          client,
+          incidentId,
+          request.payload.outcome?.recoveredAt ?? null,
         );
       if (request.type === "incident.closed")
         await client.query(

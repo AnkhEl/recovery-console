@@ -7,6 +7,7 @@ import {
   type DeviceReport,
   type IncidentEvent,
   type IsoTime,
+  type IncidentOutcome,
   type Objective,
 } from "./events";
 
@@ -49,12 +50,22 @@ export type SightingView = {
   description: string;
 };
 
+export type ClosureView = {
+  closedAt: IsoTime;
+  closedBy: string;
+  reason: string;
+  /** Null for incidents closed before outcomes were recorded. */
+  outcome: IncidentOutcome | null;
+};
+
 export type IncidentView = {
   incidentId: string;
   displayTime: IsoTime;
   title: string;
   vehicleLabel: string;
   status: "open" | "closed";
+  /** How and when the incident was closed; null while open. */
+  closure: ClosureView | null;
   /** Latest vehicle device report received by the display time. */
   lastConfirmedReport: DeviceReport | null;
   /** Display time minus the last report's device time, in whole seconds. */
@@ -125,6 +136,7 @@ export function projectIncident(
   const orders = new Map<string, OrderView>();
   const sightings: SightingView[] = [];
   let status: IncidentView["status"] = "open";
+  let closure: ClosureView | null = null;
 
   for (const event of known) {
     switch (event.type) {
@@ -133,6 +145,12 @@ export function projectIncident(
         break;
       case "incident.closed":
         status = "closed";
+        closure = {
+          closedAt: event.recordedAt,
+          closedBy: describeActor(event),
+          reason: event.payload.reason,
+          outcome: event.payload.outcome ?? null,
+        };
         break;
       case "vehicle.device_report":
         vehicleReports.push(event.payload);
@@ -216,6 +234,7 @@ export function projectIncident(
     title: opened.payload.title,
     vehicleLabel: opened.payload.vehicle.label,
     status,
+    closure,
     lastConfirmedReport,
     reportAgeSeconds,
     connectivity:

@@ -6,15 +6,23 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import type { Coordinates } from "@recovery-console/core/model";
-import { actorLabel } from "@recovery-console/core/incident/events";
+import {
+  actorLabel,
+  INCIDENT_RESULTS,
+  RECOVERED_RESULTS,
+  RESULT_LABEL,
+  type IncidentResult,
+} from "@recovery-console/core/incident/events";
 import type {
   IncidentEvent,
   IsoTime,
 } from "@recovery-console/core/incident/events";
-import type { IncidentView } from "@recovery-console/core/incident/projection";
+import type {
+  ClosureView,
+  IncidentView,
+} from "@recovery-console/core/incident/projection";
 import {
   mayAppend,
   type RegisteredUnit,
@@ -29,7 +37,9 @@ import {
   type IncidentSummary,
 } from "./api";
 import { formatAge } from "./format";
-import { Icon, type IconName } from "./Icon";
+import { Icon } from "./Icon";
+import { Alert, Card, Pill, type Tone } from "./ui";
+import { OutcomesPage } from "./Outcomes";
 import { LiveMap, UNIT_REPORT_STALE_SECONDS } from "./LiveMap";
 import { useLiveIncident, type StreamStatus } from "./useLiveIncident";
 import { useInterceptionPlan } from "./useInterceptionPlan";
@@ -94,77 +104,29 @@ function useNow(intervalMs = 1000) {
 
 // ---------------------------------------------------------------- shared UI
 
-type Tone = "neutral" | "accent" | "mint" | "amber" | "danger";
-
-function Pill({
-  tone = "neutral",
-  live,
-  icon,
-  children,
-}: {
-  tone?: Tone;
-  live?: boolean;
-  icon?: IconName;
-  children: ReactNode;
-}) {
-  return (
-    <span className={`rc-pill ${tone}`}>
-      {live && <span className="rc-dot" aria-hidden="true" />}
-      {icon && <Icon name={icon} size={14} />}
-      {children}
-    </span>
-  );
-}
-
-function Card({
-  icon,
-  title,
-  aside,
-  children,
-  tone,
-}: {
-  icon: IconName;
-  title: string;
-  aside?: ReactNode;
-  children: ReactNode;
-  tone?: "amber";
-}) {
-  const id = useId();
-  return (
-    <section
-      className={tone ? `rc-card ${tone}` : "rc-card"}
-      aria-labelledby={id}
-    >
-      <header className="rc-card-head">
-        <span className="rc-card-icon">
-          <Icon name={icon} size={17} />
-        </span>
-        <h2 id={id}>{title}</h2>
-        {aside}
-      </header>
-      {children}
-    </section>
-  );
-}
-
-function Alert({ children }: { children: ReactNode }) {
-  return (
-    <p className="rc-alert" role="alert">
-      {children}
-    </p>
-  );
-}
-
 // ---------------------------------------------------------------- shell
+
+type ConsoleLocation = {
+  view: "incidents" | "outcomes";
+  incidentId: string | null;
+};
+
+/** Where the console is, from the address bar (so links and Back work). */
+function readLocation(): ConsoleLocation {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    view: params.get("view") === "outcomes" ? "outcomes" : "incidents",
+    incidentId: params.get("incident"),
+  };
+}
 
 export function LiveConsole() {
   // undefined: still checking whether someone is signed in.
   const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
   const [checkError, setCheckError] = useState("");
   const api = useMemo(() => new IncidentApi(() => setUser(null)), []);
-  const [incidentId, setIncidentId] = useState(() =>
-    new URLSearchParams(window.location.search).get("incident"),
-  );
+  const [location, setLocation] = useState(readLocation);
+  const { view, incidentId } = location;
 
   useEffect(() => {
     currentUser().then(setUser, () => {
@@ -173,18 +135,18 @@ export function LiveConsole() {
     });
   }, []);
 
-  const choose = (id: string | null) => {
+  const go = (next: ConsoleLocation) => {
     const url = new URL(window.location.href);
-    if (id) url.searchParams.set("incident", id);
-    else url.searchParams.delete("incident");
+    url.search = "";
+    if (next.view === "outcomes") url.searchParams.set("view", "outcomes");
+    if (next.incidentId) url.searchParams.set("incident", next.incidentId);
     window.history.pushState(null, "", url);
-    setIncidentId(id);
+    setLocation(next);
   };
+  /** Open an incident, or return to the current list with null. */
+  const choose = (id: string | null) => go({ view, incidentId: id });
   useEffect(() => {
-    const onPop = () =>
-      setIncidentId(
-        new URLSearchParams(window.location.search).get("incident"),
-      );
+    const onPop = () => setLocation(readLocation());
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -220,7 +182,7 @@ export function LiveConsole() {
           href="/live"
           onClick={(event) => {
             event.preventDefault();
-            choose(null);
+            go({ view: "incidents", incidentId: null });
           }}
         >
           <BrandMark size={30} />
@@ -229,6 +191,28 @@ export function LiveConsole() {
             <small>Live incidents</small>
           </span>
         </a>
+        <nav aria-label="Sections" className="rc-tabs">
+          {(
+            [
+              ["incidents", "Incidents", "list"],
+              ["outcomes", "Outcomes", "chart"],
+            ] as const
+          ).map(([target, label, icon]) => (
+            <a
+              key={target}
+              href={target === "outcomes" ? "/live?view=outcomes" : "/live"}
+              aria-current={view === target && !incidentId ? "page" : undefined}
+              className={view === target ? "active" : undefined}
+              onClick={(event) => {
+                event.preventDefault();
+                go({ view: target, incidentId: null });
+              }}
+            >
+              <Icon name={icon} size={16} />
+              {label}
+            </a>
+          ))}
+        </nav>
         <nav aria-label="Console" className="rc-nav">
           <a
             href="/"
@@ -249,6 +233,8 @@ export function LiveConsole() {
           incidentId={incidentId}
           onBack={() => choose(null)}
         />
+      ) : view === "outcomes" ? (
+        <OutcomesPage api={api} onOpenIncident={choose} />
       ) : (
         <IncidentList api={api} user={user} onChoose={choose} />
       )}
@@ -580,7 +566,20 @@ function IncidentScreen({
               Simulated data
             </Pill>
           )}
-          {view?.status === "closed" && <Pill>Closed</Pill>}
+          {view?.closure && (
+            <Pill
+              tone={
+                view.closure.outcome &&
+                RECOVERED_RESULTS.includes(view.closure.outcome.result)
+                  ? "mint"
+                  : "neutral"
+              }
+            >
+              Closed
+              {view.closure.outcome &&
+                ` · ${RESULT_LABEL[view.closure.outcome.result]}`}
+            </Pill>
+          )}
           <span role="status">
             <Pill tone={STREAM_TONE[status]} live={status === "live"}>
               {STREAM_LABEL[status]}
@@ -609,6 +608,7 @@ function IncidentScreen({
         )}
         {view && (
           <>
+            {view.closure && <ClosureSection closure={view.closure} />}
             <VehicleSection view={view} />
             {view.status === "open" && (
               <InterceptionSection
@@ -651,6 +651,47 @@ function IncidentScreen({
         )}
       </aside>
     </main>
+  );
+}
+
+function ClosureSection({ closure }: { closure: ClosureView }) {
+  const outcome = closure.outcome;
+  return (
+    <Card
+      icon="check"
+      title="Outcome"
+      aside={
+        outcome ? (
+          <Pill
+            tone={
+              RECOVERED_RESULTS.includes(outcome.result) ? "mint" : "neutral"
+            }
+          >
+            {RESULT_LABEL[outcome.result]}
+          </Pill>
+        ) : (
+          <Pill>Not recorded</Pill>
+        )
+      }
+    >
+      <p className="rc-muted">{closure.reason}</p>
+      <dl className="rc-facts">
+        <div>
+          <dt>Closed</dt>
+          <dd>{when(closure.closedAt)}</dd>
+        </div>
+        <div>
+          <dt>Closed by</dt>
+          <dd title={closure.closedBy}>{closure.closedBy}</dd>
+        </div>
+        {outcome?.recoveredAt && (
+          <div>
+            <dt>Recovered (reported)</dt>
+            <dd>{when(outcome.recoveredAt)}</dd>
+          </div>
+        )}
+      </dl>
+    </Card>
   );
 }
 
@@ -1269,7 +1310,9 @@ const describe = (
     case "incident.closed":
       return {
         kind: "incident",
-        text: `Incident closed: ${event.payload.reason}`,
+        text: event.payload.outcome
+          ? `Incident closed: ${RESULT_LABEL[event.payload.outcome.result]}. ${event.payload.reason}`
+          : `Incident closed: ${event.payload.reason}`,
       };
     case "vehicle.device_report":
     case "unit.device_report":
@@ -1347,7 +1390,6 @@ function IncidentActions({
 }) {
   const [note, setNote] = useState("");
   const [closing, setClosing] = useState(false);
-  const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const append = async (request: Parameters<IncidentApi["append"]>[1]) => {
     setError("");
@@ -1395,59 +1437,135 @@ function IncidentActions({
           A supervisor closes the incident when it is resolved.
         </p>
       ) : closing ? (
-        <form
-          className="rc-close"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            if (
-              await append({
-                type: "incident.closed",
-                payload: { reason: reason.trim() },
-              })
-            )
+        <CloseIncidentForm
+          onCancel={() => setClosing(false)}
+          onClose={async (payload) => {
+            if (await append({ type: "incident.closed", payload }))
               setClosing(false);
           }}
-        >
-          <label htmlFor="close-reason">Reason for closing</label>
-          <input
-            id="close-reason"
-            className="rc-input"
-            value={reason}
-            onChange={(event) => setReason(event.target.value)}
-            placeholder="e.g. Vehicle recovered at Rivonia Rd"
-            autoFocus
-            required
-          />
-          <div className="rc-inline end">
-            <button
-              type="button"
-              className="rc-btn ghost"
-              onClick={() => setClosing(false)}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rc-btn danger"
-              disabled={!reason.trim()}
-            >
-              Close incident
-            </button>
-          </div>
-        </form>
+        />
       ) : (
         <button
           type="button"
           className="rc-btn danger block"
-          onClick={() => {
-            setReason("");
-            setClosing(true);
-          }}
+          onClick={() => setClosing(true)}
         >
           Close incident…
         </button>
       )}
       {error && <Alert>{error}</Alert>}
     </Card>
+  );
+}
+
+/** A date-time input value ("2026-12-13T21:05") in the operator's time zone. */
+const localInputValue = (time: number) => {
+  const date = new Date(time);
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 16);
+};
+
+type ClosePayload = Extract<
+  Parameters<IncidentApi["append"]>[1],
+  { type: "incident.closed" }
+>["payload"];
+
+/** Closing asks how the incident ended: the outcome measures depend on it. */
+function CloseIncidentForm({
+  onCancel,
+  onClose,
+}: {
+  onCancel: () => void;
+  onClose: (payload: ClosePayload) => Promise<void>;
+}) {
+  const [result, setResult] = useState<IncidentResult | null>(null);
+  const [recoveredAt, setRecoveredAt] = useState(() =>
+    localInputValue(Date.now()),
+  );
+  const [summary, setSummary] = useState("");
+  const [busy, setBusy] = useState(false);
+  const recovered = result !== null && RECOVERED_RESULTS.includes(result);
+  const recoveredTime = Date.parse(recoveredAt);
+  const timeValid =
+    !recovered ||
+    (Number.isFinite(recoveredTime) && recoveredTime <= Date.now() + 60_000);
+  return (
+    <form
+      className="rc-close"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!result || !timeValid) return;
+        setBusy(true);
+        await onClose({
+          reason: summary.trim() || RESULT_LABEL[result],
+          outcome: {
+            result,
+            recoveredAt: recovered
+              ? new Date(recoveredTime).toISOString()
+              : null,
+          },
+        });
+        setBusy(false);
+      }}
+    >
+      <fieldset className="rc-results">
+        <legend>How did the incident end?</legend>
+        {INCIDENT_RESULTS.map((option) => (
+          <label key={option} className={result === option ? "on" : undefined}>
+            <input
+              type="radio"
+              name="result"
+              value={option}
+              checked={result === option}
+              onChange={() => setResult(option)}
+            />
+            {RESULT_LABEL[option]}
+          </label>
+        ))}
+      </fieldset>
+      {recovered && (
+        <>
+          <label htmlFor="recovered-at">When was the vehicle recovered?</label>
+          <input
+            id="recovered-at"
+            type="datetime-local"
+            className="rc-input"
+            value={recoveredAt}
+            max={localInputValue(Date.now() + 60_000)}
+            onChange={(event) => setRecoveredAt(event.target.value)}
+            required
+          />
+          {!timeValid && (
+            <p className="rc-alert" role="alert">
+              The recovery time cannot be in the future.
+            </p>
+          )}
+        </>
+      )}
+      <label htmlFor="close-summary">Summary (optional)</label>
+      <input
+        id="close-summary"
+        className="rc-input"
+        value={summary}
+        onChange={(event) => setSummary(event.target.value)}
+        placeholder="e.g. Recovered on Rivonia Rd, two suspects arrested"
+        maxLength={500}
+      />
+      <p className="rc-note">
+        The outcome is used for your recovery figures on the Outcomes page.
+      </p>
+      <div className="rc-inline end">
+        <button type="button" className="rc-btn ghost" onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="submit"
+          className="rc-btn danger"
+          disabled={!result || !timeValid || busy}
+        >
+          Close incident
+        </button>
+      </div>
+    </form>
   );
 }
