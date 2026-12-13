@@ -65,7 +65,9 @@ function askHidden(question: string): Promise<string> {
 }
 
 const password = await askHidden(
-  `Password for ${values.email} (at least ${MIN_PASSWORD_LENGTH} characters): `,
+  MIN_PASSWORD_LENGTH > 1
+    ? `Password for ${values.email} (at least ${MIN_PASSWORD_LENGTH} characters): `
+    : `Password for ${values.email}: `,
 );
 if ((await askHidden("Type it again: ")) !== password)
   fail("The passwords did not match. Nothing was created.");

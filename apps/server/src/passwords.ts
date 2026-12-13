@@ -6,7 +6,13 @@ const N = 2 ** 15;
 const R = 8;
 const P = 3;
 const KEY_LENGTH = 64;
-export const MIN_PASSWORD_LENGTH = 12;
+/**
+ * Minimum password length. Enforced in production; relaxed during local
+ * development so demo accounts can use short passwords. Strength rules
+ * beyond length come later.
+ */
+export const MIN_PASSWORD_LENGTH =
+  process.env.NODE_ENV === "production" ? 12 : 1;
 
 const derive = (
   password: string,
