@@ -1,5 +1,6 @@
-// Create the local demo organisation and print access tokens for it.
-// Tokens are shown once; only their hashes are stored.
+// Create the local demo organisation and print machine access tokens for it:
+// the simulator feed and one field unit. Tokens are shown once; only their
+// hashes are stored. People sign in instead: npm run user:create.
 import { config } from "./config";
 import { createDatabase } from "./db";
 import { issueToken } from "./auth";
@@ -12,12 +13,6 @@ await db.query(
    ON CONFLICT (id) DO NOTHING`,
 );
 const tokens = {
-  operator: await issueToken(
-    db,
-    "demo",
-    { kind: "operator", id: "op-demo", name: "Demo operator" },
-    "console",
-  ),
   simulator: await issueToken(
     db,
     "demo",
@@ -32,4 +27,8 @@ const tokens = {
   ),
 };
 console.log(JSON.stringify(tokens, null, 2));
+console.log(
+  "\nThese tokens are for machines. To sign in to the console, create an account:\n" +
+    '  npm run user:create -- --email you@example.com --name "Your Name" --role admin',
+);
 await db.end();

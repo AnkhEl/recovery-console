@@ -17,7 +17,9 @@
     "lint": "eslint .",
     "server": "npm run dev -w @recovery-console/server",
     "db": "docker compose up -d --wait db",
-    "feed:simulator": "npm run feed:simulator -w @recovery-console/server --"
+    "feed:simulator": "npm run feed:simulator -w @recovery-console/server --",
+    "user:create": "npm run user:create -w @recovery-console/server --",
+    "seed": "npm run seed -w @recovery-console/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

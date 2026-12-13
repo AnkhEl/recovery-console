@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import type { IncidentEvent } from "@recovery-console/core/incident/events";
 import {
   MAY_OPEN_INCIDENTS,
+  mayAppend,
   PERMITTED_EVENT_TYPES,
   type AppendEventRequest,
   type OpenIncidentRequest,
@@ -151,6 +152,10 @@ export class EventStore {
     if (!PERMITTED_EVENT_TYPES[caller.actor.kind].includes(request.type))
       throw new ForbiddenError(
         `${caller.actor.kind} may not append ${request.type}`,
+      );
+    if (caller.role && !mayAppend(caller.role, request.type))
+      throw new ForbiddenError(
+        `A ${caller.role} may not append ${request.type}; ask a supervisor`,
       );
     assertUnitActsAsItself(caller, request);
     if (

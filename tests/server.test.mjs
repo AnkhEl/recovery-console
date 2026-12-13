@@ -13,7 +13,8 @@ const compiled = await build({
     contents: `export { buildApp } from "./apps/server/src/app.ts";
       export { createDatabase } from "./apps/server/src/db.ts";
       export { migrate } from "./apps/server/src/migrate.ts";
-      export { issueToken } from "./apps/server/src/auth.ts";`,
+      export { issueToken } from "./apps/server/src/auth.ts";
+      export { createUser } from "./apps/server/src/users.ts";`,
     resolveDir: process.cwd(),
     sourcefile: "server-entry.ts",
   },
@@ -31,9 +32,10 @@ const compiled = await build({
   },
 });
 void compiled;
-const { buildApp, createDatabase, migrate, issueToken } = await import(
-  pathToFileURL("node_modules/.cache/recovery-tests/server-entry.mjs").href
-);
+const { buildApp, createDatabase, migrate, issueToken, createUser } =
+  await import(
+    pathToFileURL("node_modules/.cache/recovery-tests/server-entry.mjs").href
+  );
 
 const db = createDatabase(
   process.env.DATABASE_URL ??
@@ -47,6 +49,8 @@ const it = available ? test : test.skip;
 
 let app;
 const tokens = {};
+const emails = {};
+const PASSWORD = "correct horse battery";
 const orgA = `test-a-${randomUUID()}`;
 const orgB = `test-b-${randomUUID()}`;
 
@@ -57,12 +61,6 @@ before(async () => {
     await db.query("INSERT INTO organisations (id, name) VALUES ($1, $1)", [
       org,
     ]);
-  tokens.operator = await issueToken(
-    db,
-    orgA,
-    { kind: "operator", id: "op-1", name: "Op One" },
-    "console",
-  );
   tokens.simulator = await issueToken(
     db,
     orgA,
@@ -75,26 +73,58 @@ before(async () => {
     { kind: "unit", id: "unit-1" },
     "field-app",
   );
-  tokens.otherOrg = await issueToken(
-    db,
-    orgB,
-    { kind: "operator", id: "op-b", name: "Op B" },
-    "console",
-  );
   app = await buildApp(db);
+  // People sign in; their "tokens" here are session cookies.
+  for (const [key, org, role, name] of [
+    ["operator", orgA, "operator", "Op One"],
+    ["supervisor", orgA, "supervisor", "Sup One"],
+    ["otherOrg", orgB, "operator", "Op B"],
+  ]) {
+    const email = `${key}-${randomUUID()}@example.test`;
+    emails[key] = email;
+    await createUser(db, {
+      organisationId: org,
+      email,
+      name,
+      role,
+      password: PASSWORD,
+    });
+    tokens[key] = await signIn(email, PASSWORD);
+  }
 });
 after(async () => {
   await app?.close();
   await db.end();
 });
 
-const call = (token, method, url, body) =>
+/** Machine tokens go in the Authorization header; sessions in a cookie. */
+const credentialHeaders = (token) =>
+  !token
+    ? {}
+    : token.startsWith("session:")
+      ? { cookie: `rc_session=${token.slice(8)}` }
+      : { authorization: `Bearer ${token}` };
+
+const call = (token, method, url, body, headers = {}) =>
   app.inject({
     method,
     url,
-    headers: token ? { authorization: `Bearer ${token}` } : {},
+    headers: { ...credentialHeaders(token), ...headers },
     payload: body,
   });
+
+async function signIn(email, password) {
+  const response = await app.inject({
+    method: "POST",
+    url: "/v1/session",
+    payload: { email, password },
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  const cookie = String(response.headers["set-cookie"]);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Strict/);
+  return `session:${/rc_session=([^;]+)/.exec(cookie)[1]}`;
+}
 
 async function openIncident() {
   const response = await call(tokens.simulator, "POST", "/v1/incidents", {
@@ -252,7 +282,7 @@ it("the log is append-only in the database", async () => {
 it("a closed incident accepts no more events", async () => {
   const id = await openIncident();
   const close = await call(
-    tokens.operator,
+    tokens.supervisor,
     "POST",
     `/v1/incidents/${id}/events`,
     {
@@ -305,7 +335,7 @@ it("the live stream sends the backlog, then new events, without gaps", async () 
   await app.listen({ port: 0, host: "127.0.0.1" });
   const { port } = app.server.address();
   const socket = new WebSocket(
-    `ws://127.0.0.1:${port}/v1/incidents/${id}/stream?token=${tokens.operator}`,
+    `ws://127.0.0.1:${port}/v1/incidents/${id}/stream?token=${tokens.simulator}`,
   );
   const received = [];
   const live = new Promise((resolve, reject) => {
@@ -395,4 +425,104 @@ it("a unit acknowledges only its own active order, once", async () => {
     payload: { orderId: "o-1c", reason: "Not needed" },
   });
   assert.equal((await acknowledge(tokens.unit1, id, "o-1c")).statusCode, 422);
+});
+
+it("signing in: wrong password, session, sign out", async () => {
+  const wrong = await app.inject({
+    method: "POST",
+    url: "/v1/session",
+    payload: { email: emails.operator, password: "not the password" },
+  });
+  assert.equal(wrong.statusCode, 401);
+  const unknown = await app.inject({
+    method: "POST",
+    url: "/v1/session",
+    payload: { email: "nobody@example.test", password: PASSWORD },
+  });
+  assert.equal(unknown.statusCode, 401);
+  assert.equal(unknown.json().message, wrong.json().message);
+  const session = await signIn(emails.operator.toUpperCase(), PASSWORD);
+  const me = (await call(session, "GET", "/v1/session")).json().user;
+  assert.equal(me.name, "Op One");
+  assert.equal(me.role, "operator");
+  assert.equal((await call(session, "DELETE", "/v1/session")).statusCode, 204);
+  assert.equal((await call(session, "GET", "/v1/incidents")).statusCode, 401);
+});
+
+it("orders record the signed-in person; only supervisors close incidents", async () => {
+  const id = await openIncident();
+  const order = await call(
+    tokens.operator,
+    "POST",
+    `/v1/incidents/${id}/events`,
+    {
+      type: "note.added",
+      payload: { text: "Checking cameras" },
+    },
+  );
+  assert.equal(order.statusCode, 201);
+  assert.equal(order.json().event.actor.kind, "operator");
+  assert.equal(order.json().event.actor.name, "Op One");
+  assert.equal(order.json().event.source, "console");
+  const close = { type: "incident.closed", payload: { reason: "Recovered" } };
+  assert.equal(
+    (await call(tokens.operator, "POST", `/v1/incidents/${id}/events`, close))
+      .statusCode,
+    403,
+  );
+  assert.equal(
+    (await call(tokens.supervisor, "POST", `/v1/incidents/${id}/events`, close))
+      .statusCode,
+    201,
+  );
+});
+
+it("access tokens are for machines only", async () => {
+  await assert.rejects(
+    issueToken(
+      db,
+      orgA,
+      { kind: "operator", id: "op-x", name: "X" },
+      "console",
+    ),
+    /machines/,
+  );
+  // An operator token stored before sign-in existed is no longer accepted.
+  const legacy = "rc_legacy-operator-token-" + randomUUID();
+  const { createHash } = await import("node:crypto");
+  await db.query(
+    `INSERT INTO access_tokens (token_hash, organisation_id, actor, source)
+     VALUES ($1, $2, $3, 'console')`,
+    [
+      createHash("sha256").update(legacy).digest("hex"),
+      orgA,
+      { kind: "operator", id: "op-legacy", name: "Legacy" },
+    ],
+  );
+  assert.equal((await call(legacy, "GET", "/v1/incidents")).statusCode, 401);
+});
+
+it("a signed-in change from another site is refused", async () => {
+  const id = await openIncident();
+  const response = await call(
+    tokens.operator,
+    "POST",
+    `/v1/incidents/${id}/events`,
+    { type: "note.added", payload: { text: "x" } },
+    { origin: "https://evil.example" },
+  );
+  assert.equal(response.statusCode, 403);
+});
+
+it("repeated failed sign-ins are slowed down", async () => {
+  const email = `limit-${randomUUID()}@example.test`;
+  const attempt = () =>
+    app.inject({
+      method: "POST",
+      url: "/v1/session",
+      payload: { email, password: "wrong password" },
+      remoteAddress: `10.0.0.${Math.floor(Math.random() * 200)}`,
+    });
+  for (let i = 0; i < 10; i++) assert.equal((await attempt()).statusCode, 401);
+  assert.equal((await attempt()).statusCode, 429);
 });

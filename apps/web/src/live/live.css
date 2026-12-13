@@ -289,3 +289,7 @@
     border-left: 0;
   }
 }
+.live-user {
+  color: var(--muted);
+  font-size: 0.9rem;
+}

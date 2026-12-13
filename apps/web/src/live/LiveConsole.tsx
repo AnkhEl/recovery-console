@@ -11,13 +11,23 @@ import type {
   IsoTime,
 } from "@recovery-console/core/incident/events";
 import type { IncidentView } from "@recovery-console/core/incident/projection";
-import { ApiError, IncidentApi, type IncidentSummary } from "./api";
+import {
+  mayAppend,
+  type Role,
+  type SessionUser,
+} from "@recovery-console/core/incident/schemas";
+import {
+  ApiError,
+  currentUser,
+  IncidentApi,
+  signIn,
+  signOut,
+  type IncidentSummary,
+} from "./api";
 import { formatAge } from "./format";
 import { LiveMap, UNIT_REPORT_STALE_SECONDS } from "./LiveMap";
 import { useLiveIncident, type StreamStatus } from "./useLiveIncident";
 import "./live.css";
-
-const TOKEN_KEY = "recovery-console.token";
 
 /** Wall-clock time in the operator's time zone, to the second. */
 const clock = (time: IsoTime) =>
@@ -26,16 +36,31 @@ const clock = (time: IsoTime) =>
 const errorMessage = (error: unknown) =>
   error instanceof ApiError
     ? error.status === 401
-      ? "That access token was not accepted."
+      ? "Your session has ended. Please sign in again."
       : error.message
     : "The incident server could not be reached.";
 
+const ROLE_LABEL: Record<Role, string> = {
+  operator: "Operator",
+  supervisor: "Supervisor",
+  admin: "Admin",
+};
+
 export function LiveConsole() {
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
-  const api = useMemo(() => (token ? new IncidentApi(token) : null), [token]);
+  // undefined: still checking whether someone is signed in.
+  const [user, setUser] = useState<SessionUser | null | undefined>(undefined);
+  const [checkError, setCheckError] = useState("");
+  const api = useMemo(() => new IncidentApi(() => setUser(null)), []);
   const [incidentId, setIncidentId] = useState(() =>
     new URLSearchParams(window.location.search).get("incident"),
   );
+
+  useEffect(() => {
+    currentUser().then(setUser, () => {
+      setUser(null);
+      setCheckError("The incident server could not be reached.");
+    });
+  }, []);
 
   const choose = (id: string | null) => {
     const url = new URL(window.location.href);
@@ -53,9 +78,9 @@ export function LiveConsole() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const signOut = () => {
-    sessionStorage.removeItem(TOKEN_KEY);
-    setToken(null);
+  const leave = async () => {
+    await signOut().catch(() => {});
+    setUser(null);
   };
 
   return (
@@ -64,23 +89,32 @@ export function LiveConsole() {
         <h1>Recovery Console · Live incidents</h1>
         <nav aria-label="Console">
           <a href="/">Training simulator</a>
-          {api && (
-            <button type="button" onClick={signOut}>
-              Sign out
-            </button>
+          {user && (
+            <>
+              <span className="live-user">
+                {user.name} · {ROLE_LABEL[user.role]} · {user.organisationName}
+              </span>
+              <button type="button" onClick={leave}>
+                Sign out
+              </button>
+            </>
           )}
         </nav>
       </header>
-      {!api ? (
-        <TokenForm
-          onAccept={(value) => {
-            sessionStorage.setItem(TOKEN_KEY, value);
-            setToken(value);
+      {user === undefined ? (
+        <p className="live-card">Checking sign-in…</p>
+      ) : user === null ? (
+        <SignInForm
+          initialError={checkError}
+          onSignedIn={(signedIn) => {
+            setCheckError("");
+            setUser(signedIn);
           }}
         />
       ) : incidentId ? (
         <IncidentScreen
           api={api}
+          user={user}
           incidentId={incidentId}
           onBack={() => choose(null)}
         />
@@ -91,45 +125,66 @@ export function LiveConsole() {
   );
 }
 
-function TokenForm({ onAccept }: { onAccept: (token: string) => void }) {
-  const [value, setValue] = useState("");
-  const [error, setError] = useState("");
+function SignInForm({
+  initialError,
+  onSignedIn,
+}: {
+  initialError: string;
+  onSignedIn: (user: SessionUser) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError("");
     try {
-      await new IncidentApi(value.trim()).listIncidents();
-      onAccept(value.trim());
+      onSignedIn(await signIn(email.trim(), password));
     } catch (caught) {
-      setError(errorMessage(caught));
+      setError(
+        caught instanceof ApiError
+          ? caught.message
+          : "The incident server could not be reached.",
+      );
     } finally {
       setBusy(false);
+      setPassword("");
     }
   };
   return (
     <form className="live-card live-token" onSubmit={submit}>
       <h2>Sign in</h2>
-      <p>
-        Operator sign-in is not built yet. Paste an operator access token; the
-        development seed (<code>npm run seed -w @recovery-console/server</code>)
-        prints one. It is kept for this browser tab only.
-      </p>
       <label>
-        Access token
+        Email
         <input
-          type="password"
-          autoComplete="off"
-          value={value}
-          onChange={(event) => setValue(event.target.value)}
+          type="email"
+          autoComplete="username"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
           required
         />
       </label>
-      <button type="submit" disabled={busy || !value.trim()}>
-        {busy ? "Checking…" : "Continue"}
+      <label>
+        Password
+        <input
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          required
+        />
+      </label>
+      <button type="submit" disabled={busy || !email.trim() || !password}>
+        {busy ? "Signing in…" : "Sign in"}
       </button>
       {error && <p role="alert">{error}</p>}
+      <p className="live-note">
+        No account yet? An administrator creates one with{" "}
+        <code>npm run user:create</code>. You stay signed in for one shift (12
+        hours) on this browser.
+      </p>
     </form>
   );
 }
@@ -203,10 +258,12 @@ const STREAM_LABEL: Record<StreamStatus, string> = {
 
 function IncidentScreen({
   api,
+  user,
   incidentId,
   onBack,
 }: {
   api: IncidentApi;
+  user: SessionUser;
   incidentId: string;
   onBack: () => void;
 }) {
@@ -269,7 +326,11 @@ function IncidentScreen({
             <SightingsSection view={view} />
             <ActivitySection view={view} />
             {view.status === "open" && (
-              <IncidentActions api={api} view={view} />
+              <IncidentActions
+                api={api}
+                view={view}
+                canClose={mayAppend(user.role, "incident.closed")}
+              />
             )}
           </>
         )}
@@ -582,9 +643,12 @@ function ActivitySection({ view }: { view: IncidentView }) {
 function IncidentActions({
   api,
   view,
+  canClose,
 }: {
   api: IncidentApi;
   view: IncidentView;
+  /** Closing an incident is for supervisors and admins. */
+  canClose: boolean;
 }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -623,20 +687,26 @@ function IncidentActions({
           Add note
         </button>
       </form>
-      <button
-        type="button"
-        className="danger"
-        onClick={() => {
-          const reason = window.prompt("Reason for closing this incident?");
-          if (reason?.trim())
-            void append({
-              type: "incident.closed",
-              payload: { reason: reason.trim() },
-            });
-        }}
-      >
-        Close incident
-      </button>
+      {canClose ? (
+        <button
+          type="button"
+          className="danger"
+          onClick={() => {
+            const reason = window.prompt("Reason for closing this incident?");
+            if (reason?.trim())
+              void append({
+                type: "incident.closed",
+                payload: { reason: reason.trim() },
+              });
+          }}
+        >
+          Close incident
+        </button>
+      ) : (
+        <p className="live-note">
+          A supervisor closes the incident when it is resolved.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
     </section>
   );

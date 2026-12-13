@@ -77,8 +77,28 @@ Estimates are **calculated in projections, never stored as reports**.
 
 - `packages/core/src/incident/`: event types, validation, projection. Pure,
   shared by server, console and field app.
-- `apps/server` (next): Fastify, PostgreSQL + PostGIS, WebSocket stream,
+- `apps/server`: Fastify, PostgreSQL + PostGIS, WebSocket stream,
   authentication, one organisation per client with data kept separate.
+
+## Authentication
+
+- **People sign in** with email and password (`POST /v1/session`). Passwords
+  are hashed with scrypt (N=2^15, r=8, p=3); a failed sign-in takes the same
+  time whether or not the account exists. Ten failures per address or email
+  within 15 minutes are refused (429).
+- **Sessions** are random 32-byte values in an `HttpOnly`, `SameSite=Strict`
+  cookie (`Secure` in production), stored only as SHA-256 hashes, valid for
+  one 12-hour shift. Signing out revokes the session on the server.
+- A signed-in request that changes something, or opens the stream, must come
+  from the console's own page (its `Origin`, when sent, must match the host).
+- **Roles**: operator (run incidents, issue orders), supervisor (also close
+  incidents), admin (also manage users). Events record the signed-in person
+  as the actor, so the log shows who did what.
+- **Access tokens are for machines only** (feeds, adapters, field devices),
+  sent as `Authorization: Bearer`. Operator tokens issued before sign-in
+  existed were revoked by migration 002.
+- Accounts are created with `npm run user:create` until an admin screen exists.
+  Later: company single sign-on (OIDC/SAML) and a second sign-in factor.
 - Adapters: one module per tracker vendor, each converting vendor messages to
   `vehicle.device_report` events. The simulator is the first adapter.
 - `apps/web`: live mode subscribes to an incident; training mode keeps the

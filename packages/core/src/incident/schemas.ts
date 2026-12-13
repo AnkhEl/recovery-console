@@ -116,3 +116,34 @@ export const MAY_OPEN_INCIDENTS: readonly Actor["kind"][] = [
   "operator",
   "system",
 ];
+
+/**
+ * Roles of people who sign in. Operators run incidents and issue orders;
+ * supervisors may also close incidents; admins also manage users.
+ */
+export const ROLES = ["operator", "supervisor", "admin"] as const;
+export type Role = (typeof ROLES)[number];
+
+/** Event types only supervisors and admins may append. */
+export const SUPERVISOR_EVENT_TYPES: readonly IncidentEventType[] = [
+  "incident.closed",
+];
+
+export const mayAppend = (role: Role, type: IncidentEventType) =>
+  !SUPERVISOR_EVENT_TYPES.includes(type) || role !== "operator";
+
+export const signInRequest = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  password: z.string().min(1).max(200),
+});
+export type SignInRequest = z.infer<typeof signInRequest>;
+
+/** The signed-in person, as the console sees them. */
+export type SessionUser = {
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+  organisationId: string;
+  organisationName: string;
+};

@@ -1,6 +1,11 @@
 // Client for the incident server. In development Vite proxies /v1 to it.
+// The console signs people in with a session cookie (HttpOnly: page scripts
+// never see it); the browser sends it with every request and stream.
 import type { IncidentEvent } from "@recovery-console/core/incident/events";
-import type { AppendEventRequest } from "@recovery-console/core/incident/schemas";
+import type {
+  AppendEventRequest,
+  SessionUser,
+} from "@recovery-console/core/incident/schemas";
 
 export type IncidentSummary = {
   incidentId: string;
@@ -18,24 +23,51 @@ export class ApiError extends Error {
   }
 }
 
-export class IncidentApi {
-  constructor(private readonly token: string) {}
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    credentials: "same-origin",
+    headers: init.body ? { "content-type": "application/json" } : {},
+  });
+  if (response.status === 204) return undefined as T;
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw new ApiError(
+      response.status,
+      body.message ?? body.error ?? response.statusText,
+    );
+  return body as T;
+}
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const response = await fetch(path, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${this.token}`,
-        ...(init.body ? { "content-type": "application/json" } : {}),
-      },
-    });
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok)
-      throw new ApiError(
-        response.status,
-        body.message ?? body.error ?? response.statusText,
-      );
-    return body as T;
+/** The signed-in person, or null when nobody is signed in. */
+export async function currentUser(): Promise<SessionUser | null> {
+  try {
+    return (await request<{ user: SessionUser }>("/v1/session")).user;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
+  }
+}
+
+export const signIn = (email: string, password: string) =>
+  request<{ user: SessionUser }>("/v1/session", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  }).then((body) => body.user);
+
+export const signOut = () => request<void>("/v1/session", { method: "DELETE" });
+
+export class IncidentApi {
+  /** `onSignedOut` runs when the server says the session has ended. */
+  constructor(private readonly onSignedOut: () => void) {}
+
+  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+    try {
+      return await request<T>(path, init);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) this.onSignedOut();
+      throw error;
+    }
   }
 
   listIncidents() {
@@ -54,7 +86,8 @@ export class IncidentApi {
   /**
    * Follow an incident's log: the backlog after `after`, then new events.
    * Reconnects with back-off and resumes after the last event received, so
-   * the caller sees every event exactly once and in order.
+   * the caller sees every event exactly once and in order. If a reconnect
+   * fails because the session ended, the console returns to sign-in.
    */
   follow(
     incidentId: string,
@@ -77,7 +110,6 @@ export class IncidentApi {
       );
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
       url.searchParams.set("after", String(lastSequence));
-      url.searchParams.set("token", this.token);
       socket = new WebSocket(url);
       socket.onmessage = (message) => {
         const data = JSON.parse(String(message.data)) as
@@ -99,7 +131,20 @@ export class IncidentApi {
         if (stopped) return;
         attempts++;
         handlers.onStatus("reconnecting");
-        retry = setTimeout(connect, Math.min(10000, 500 * 2 ** attempts));
+        retry = setTimeout(
+          () => {
+            // A refused stream may mean the session ended: check before retrying.
+            currentUser().then(
+              (user) => {
+                if (stopped) return;
+                if (user) connect();
+                else this.onSignedOut();
+              },
+              () => !stopped && connect(),
+            );
+          },
+          Math.min(10000, 500 * 2 ** attempts),
+        );
       };
     };
     connect();

@@ -27,12 +27,15 @@ The live product runs on an incident server: an append-only event log in Postgre
 
 ```sh
 npm run db                     # PostgreSQL + PostGIS in Docker on 127.0.0.1:5433
-npm run seed -w @recovery-console/server   # demo organisation; prints operator, simulator and unit tokens once
+npm run seed                   # demo organisation; prints simulator and unit tokens once
+npm run user:create -- --email you@example.com --name "Your Name" --role admin   # asks for a password
 npm run server                 # API on http://127.0.0.1:4000 (migrates on start)
 npm run feed:simulator -- --token <simulator token> --seed 2 --speed 1
 ```
 
-The feed opens a simulated incident and posts vehicle and unit device reports and unit sightings as the simulator produces them; during a scheduled outage it posts nothing. Open **http://localhost:5173/live** (the dev server proxies `/v1` to the incident server), paste the operator token, and choose the incident: the map and panel follow it live. Orders issued there (choose a unit, name the objective, pick its location on the map) reach the simulated units through the stream. The training simulator stays at `/`. Server integration tests run in `npm test` when the database is up and are skipped otherwise.
+The feed opens a simulated incident and posts vehicle and unit device reports and unit sightings as the simulator produces them; during a scheduled outage it posts nothing. Open **http://localhost:5173/live** (the dev server proxies `/v1` to the incident server), sign in with your email and password, and choose the incident: the map and panel follow it live. Orders issued there (choose a unit, name the objective, pick its location on the map) reach the simulated units through the stream. The training simulator stays at `/`.
+
+People sign in with email and password (roles: operator, supervisor, admin; only supervisors and admins close incidents). Sessions are HttpOnly cookies that last one 12-hour shift. Access tokens are for machines only: the simulator feed, tracker adapters and field devices. Server integration tests run in `npm test` when the database is up and are skipped otherwise.
 
 ### WSL with Windows Chrome
 
