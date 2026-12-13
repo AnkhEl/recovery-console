@@ -110,3 +110,8 @@ Estimates are **calculated in projections, never stored as reports**.
 - `apps/web`: live mode subscribes to an incident; training mode keeps the
   current simulator replay.
 - `apps/field` (Phase 2): unit app for orders, acknowledgements and sightings.
+  It stays in this repository for now and will move to its own repository
+  later. To keep that move simple it uses shared code only through
+  `@recovery-console/core`, and the server only through its API. Splitting
+  means publishing core as a versioned package, moving the folder with its
+  history, and giving it its own CI.

@@ -4,7 +4,7 @@ Goal: a live incident-coordination product that helps authorised responders to a
 
 Current stage: the repo holds the web console and a pure simulator. The simulator is becoming one data feed among others (demo, training and sandbox) and an offline harness for evaluating decision support. Do not start new simulator versions or research studies until live mode exists.
 
-Commands: `npm ci`, `npm run dev`, `npm run check`, `npm test`, `npm run build`, `npm run preview`. The original static prototype was removed after migration; the active production output is `apps/web/build/`. Layout: `packages/core` (pure logic and data, no React or Cesium) and `apps/web` (console); keep core free of browser-only and framework imports so the server and field app can share it.
+Commands: `npm ci`, `npm run dev`, `npm run check`, `npm test`, `npm run build`, `npm run preview`. The original static prototype was removed after migration; the active production output is `apps/web/build/`. Layout: `packages/core` (pure logic and data, no React or Cesium) and `apps/web` (console); keep core free of browser-only and framework imports so the server and field app can share it. The field app (`apps/field`, React Native) lives here for now and will later move to its own repository, so keep it separable: it imports shared code only as `@recovery-console/core/...` (never relative paths into other apps or packages), has its own package.json, scripts and tests, and reaches the server only through its HTTP and WebSocket API.
 
 Use React function components, TypeScript strict mode, and a dedicated Cesium viewer component. Format authored code with Prettier (`npm run format`) and keep `npm run format:check` passing. Keep scenario calculations pure. Keep all incident and replay state outside the Cesium component. Use semantic controls and accessible names. Planned stack: TypeScript end to end, with a shared domain package, a Node server with PostgreSQL/PostGIS and WebSockets, this React console, and a React Native field app. Orders and messages to field units are in scope once that server and field app exist; until then the console sends no instructions. Client tracker integrations go through per-vendor adapters behind one ingestion interface, never directly into the console. Operators make every operational decision; nothing may encourage dangerous pursuit.
 
@@ -14,4 +14,4 @@ Device timestamp means the time the device produced a report; server receipt tim
 
 - N.B Try to reference Gods Eye View to see if the functionalty that we trying to build is not already built there whenever possibe https://github.com/bilawalsidhu/gods-eye-view
 
-- After making code changes, ask me if you should commit them or not, I have initialized git on our project 
+- After making code changes, ask me if you should commit them or not, I have initialized git on our project
