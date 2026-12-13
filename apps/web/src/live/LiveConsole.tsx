@@ -916,8 +916,8 @@ function InterceptionSection({
           </p>
           <p className="rc-safety">
             <Icon name="shield" size={15} />
-            Positions are ahead of the vehicle, to contain it. Do not pursue;
-            crews choose a safe way to get there.
+            Positions are ahead of the vehicle, to contain it. Crews act under
+            their organisation's pursuit policy.
           </p>
         </>
       )}
@@ -1215,8 +1215,8 @@ function OrderForm({
         </button>
         <p className="rc-safety">
           <Icon name="shield" size={15} />
-          An order asks a unit to take up a position. Crews decide how to get
-          there safely; orders must not be used to direct a pursuit.
+          An order asks a unit to take up a position. Crews decide how to act,
+          under their organisation's pursuit policy.
         </p>
         {error && <Alert>{error}</Alert>}
       </form>

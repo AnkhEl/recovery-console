@@ -15,8 +15,9 @@
 // - It is an ESTIMATE. It does not know the driver's intent or live traffic
 //   (road speeds only), and it never moves the vehicle marker. Operators
 //   decide; a recommendation becomes an order only when an operator issues it.
-// - It positions units ahead of the vehicle (interception and containment);
-//   it never routes a unit to chase the vehicle.
+// - It positions units ahead of the vehicle (interception and containment),
+//   so fewer units need to chase it directly. Pursuit itself is for crews
+//   under their organisation's pursuit policy; this plan does not direct it.
 import { formatAge } from "../format";
 import type { Coordinates } from "../model";
 import type { IncidentView } from "../incident/projection";

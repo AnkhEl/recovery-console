@@ -92,7 +92,7 @@ effort went there.
 
 ### 6. Responsibilities that come with this domain
 
-Operators make the decisions, and the product can't encourage dangerous pursuit. It needs:
+Pursuit is part of the work: trained, authorised responders pursue under their own organisation's pursuit policy, and the product supports them. Operators and crews make the decisions, and the product reduces risk where it can instead of adding to it. It needs:
 
 - An unalterable audit log, kept as an evidence chain.
 - Role-based access.
@@ -122,10 +122,11 @@ arrive.
 
 How we build it, and how it stays safe:
 
-- **Interception and containment, not chasing.** Units get ahead of the vehicle
-  and close off its escape routes, and recommended routes follow road rules.
-  That is how the product helps apprehend the vehicle without encouraging
-  dangerous pursuit.
+- **Interception and containment alongside pursuit.** Units get ahead of the
+  vehicle and close off its escape routes, so fewer units need to chase it
+  directly. Pursuit is supported for trained crews under their organisation's
+  pursuit policy, with awareness of other units and a clear way to call units
+  off.
 - **The system recommends, the operator decides.** An operator approves each
   recommendation before it becomes an order, and crews decide how to drive
   safely.

@@ -1,8 +1,8 @@
 // Recovery Field: the crew app. A crew member signs in, starts a shift on the
 // unit they are working with today, and on incidents their unit is part of:
 // shares the unit's position, receives and acknowledges orders, and reports
-// sightings. It never directs a chase: orders ask a unit to take up a
-// position, and crews decide how to get there safely.
+// sightings. Orders ask a unit to take up a position; crews decide how to
+// act, under their organisation's pursuit policy.
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";

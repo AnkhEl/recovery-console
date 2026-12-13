@@ -217,8 +217,8 @@ export function IncidentScreen({
                 color={colours.muted}
               />
               <Text style={styles.safetyText}>
-                Get there safely, within the rules of the road. Do not pursue
-                the vehicle.
+                Follow your organisation's pursuit policy. Call it off if the
+                risk to the public becomes too high.
               </Text>
             </View>
           </>
