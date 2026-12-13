@@ -277,7 +277,7 @@ export function IncidentScreen({
           <View style={styles.facts}>
             <Fact
               icon="locate"
-              label="Report was"
+              label="Last report"
               value={me ? `${distanceText(me, report.coordinates)}` : "—"}
             />
             <Fact
@@ -288,7 +288,9 @@ export function IncidentScreen({
             <Fact
               icon="time"
               label="Device time"
-              value={new Date(report.deviceTimestamp).toLocaleTimeString()}
+              value={new Date(report.deviceTimestamp).toLocaleTimeString([], {
+                hourCycle: "h23",
+              })}
             />
           </View>
         ) : null}
@@ -541,10 +543,12 @@ const styles = StyleSheet.create({
   objective: { color: colours.text, fontSize: 21, fontWeight: "800" },
   facts: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: space.sm,
   },
   fact: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 120,
     gap: 3,
     padding: space.md,
     borderRadius: radius.md,

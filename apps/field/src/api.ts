@@ -56,12 +56,8 @@ export class ApiError extends Error {
   }
 }
 
-export type IncidentSummary = {
-  incidentId: string;
-  title: string;
-  openedAt: string;
-  status: "open" | "closed";
-};
+import type { IncidentSummary } from "@recovery-console/core/incident/schemas";
+export type { IncidentSummary };
 
 async function call<T>(
   token: string | null,

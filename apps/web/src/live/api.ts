@@ -8,12 +8,8 @@ import type {
   SessionUser,
 } from "@recovery-console/core/incident/schemas";
 
-export type IncidentSummary = {
-  incidentId: string;
-  title: string;
-  openedAt: string;
-  status: "open" | "closed";
-};
+import type { IncidentSummary } from "@recovery-console/core/incident/schemas";
+export type { IncidentSummary };
 
 export class ApiError extends Error {
   constructor(

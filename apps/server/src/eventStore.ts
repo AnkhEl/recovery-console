@@ -11,6 +11,7 @@ import {
   mayAppend,
   PERMITTED_EVENT_TYPES,
   type AppendEventRequest,
+  type IncidentSummary,
   type OpenIncidentRequest,
 } from "@recovery-console/core/incident/schemas";
 import type { Caller } from "./auth";
@@ -273,21 +274,40 @@ export class EventStore {
       title: string;
       opened_at: Date;
       closed_at: Date | null;
+      vehicle_label: string | null;
+      source: string | null;
+      unit_count: number;
+      last_activity_at: Date | null;
     }>(
-      `SELECT id, title, opened_at, closed_at FROM incidents i
-        WHERE organisation_id = $1
+      `SELECT i.id, i.title, i.opened_at, i.closed_at,
+              opened.payload->'vehicle'->>'label' AS vehicle_label,
+              opened.source,
+              (SELECT count(*)::int FROM incident_events u
+                WHERE u.incident_id = i.id AND u.type = 'unit.joined') AS unit_count,
+              (SELECT max(a.known_at) FROM incident_events a
+                WHERE a.incident_id = i.id) AS last_activity_at
+         FROM incidents i
+         LEFT JOIN incident_events opened
+           ON opened.incident_id = i.id AND opened.type = 'incident.opened'
+        WHERE i.organisation_id = $1
           AND ($2::text IS NULL OR EXISTS (
             SELECT 1 FROM incident_events e
              WHERE e.incident_id = i.id AND e.type = 'unit.joined'
                AND e.payload->>'unitId' = $2))
-        ORDER BY opened_at DESC LIMIT 100`,
+        ORDER BY i.opened_at DESC LIMIT 100`,
       [caller.organisationId, crewUnit],
     );
-    return rows.map((row) => ({
+    return rows.map((row): IncidentSummary => ({
       incidentId: row.id,
       title: row.title,
-      openedAt: row.opened_at.toISOString(),
+      vehicleLabel: row.vehicle_label ?? "Vehicle",
       status: row.closed_at ? "closed" : "open",
+      openedAt: row.opened_at.toISOString(),
+      closedAt: row.closed_at?.toISOString() ?? null,
+      source: row.source ?? "unknown",
+      simulated: row.source === "simulator",
+      unitCount: row.unit_count,
+      lastActivityAt: (row.last_activity_at ?? row.opened_at).toISOString(),
     }));
   }
 

@@ -272,6 +272,23 @@ it("another organisation cannot see or write an incident", async () => {
   assert(!list.incidents.some((incident) => incident.incidentId === id));
 });
 
+it("lists incidents with their vehicle, source, units and activity", async () => {
+  const id = await openIncident();
+  await call(tokens.simulator, "POST", `/v1/incidents/${id}/events`, {
+    type: "unit.joined",
+    payload: { unitId: "sim-unit", name: "Simulated unit" },
+  });
+  const list = (await call(tokens.simulator, "GET", "/v1/incidents")).json();
+  const item = list.incidents.find((incident) => incident.incidentId === id);
+  assert.equal(item.vehicleLabel, "DEMO 042 GP");
+  assert.equal(item.status, "open");
+  assert.equal(item.closedAt, null);
+  assert.equal(item.source, "simulator");
+  assert.equal(item.simulated, true);
+  assert.equal(item.unitCount, 1);
+  assert(Date.parse(item.lastActivityAt) >= Date.parse(item.openedAt));
+});
+
 it("the log is append-only in the database", async () => {
   const id = await openIncident();
   await assert.rejects(

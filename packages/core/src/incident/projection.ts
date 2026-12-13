@@ -40,6 +40,7 @@ export type UnitView = {
 
 export type SightingView = {
   sightingId: string;
+  /** Who saw it: the unit's name, or the kind of reporter (e.g. "public"). */
   reporter: string;
   observedAt: IsoTime;
   receivedAt: IsoTime;
@@ -183,7 +184,8 @@ export function projectIncident(
           sightingId: event.payload.sightingId,
           reporter:
             event.payload.reporter.kind === "unit"
-              ? event.payload.reporter.unitId
+              ? (units.get(event.payload.reporter.unitId)?.name ??
+                event.payload.reporter.unitId)
               : event.payload.reporter.kind,
           observedAt: event.payload.observedAt,
           receivedAt: event.recordedAt,

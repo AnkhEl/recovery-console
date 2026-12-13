@@ -17,6 +17,7 @@
 //   decide; a recommendation becomes an order only when an operator issues it.
 // - It positions units ahead of the vehicle (interception and containment);
 //   it never routes a unit to chase the vehicle.
+import { formatAge } from "../format";
 import type { Coordinates } from "../model";
 import type { IncidentView } from "../incident/projection";
 import {
@@ -222,7 +223,7 @@ export function interceptionPlan(
   if (age > settings.maxReportAgeSeconds)
     return {
       status: "unavailable",
-      reason: `The last confirmed report is ${Math.round(age)}s old: too old to estimate escape routes. A new report or sighting is needed.`,
+      reason: `The last confirmed report is ${formatAge(age)} old: too old to estimate escape routes. A new report or sighting is needed.`,
     };
   const moving = (report.speedKmh ?? 0) > 3;
   const start = network.place(
@@ -285,7 +286,7 @@ export function interceptionPlan(
       unassigned.push({
         unitId: unit.unitId,
         unitName: unit.name,
-        reason: `Position is ${unit.reportAgeSeconds}s old; left out until it reports again.`,
+        reason: `Position is ${formatAge(unit.reportAgeSeconds)} old; left out until it reports again.`,
       });
       continue;
     }

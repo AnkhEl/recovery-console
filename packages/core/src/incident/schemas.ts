@@ -31,6 +31,23 @@ export const openIncidentRequest = z.object({
 });
 export type OpenIncidentRequest = z.infer<typeof openIncidentRequest>;
 
+/** One row of an incident list. */
+export type IncidentSummary = {
+  incidentId: string;
+  title: string;
+  vehicleLabel: string;
+  status: "open" | "closed";
+  openedAt: string;
+  closedAt: string | null;
+  /** Where the incident's data comes from, e.g. "simulator" or a tracker adapter. */
+  source: string;
+  /** True when the data is synthetic and must be labelled as simulated. */
+  simulated: boolean;
+  unitCount: number;
+  /** When anything last happened on the incident (server time). */
+  lastActivityAt: string;
+};
+
 export const appendEventRequest = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("incident.closed"),
