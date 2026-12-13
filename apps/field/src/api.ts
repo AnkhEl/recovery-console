@@ -10,10 +10,25 @@ import type {
   SessionUser,
 } from "@recovery-console/core/incident/schemas";
 
-/** Set EXPO_PUBLIC_SERVER_URL to the server address the phone can reach. */
-export const SERVER_URL = (
-  process.env.EXPO_PUBLIC_SERVER_URL ?? "http://localhost:4000"
-).replace(/\/$/, "");
+/**
+ * Where the incident server is. On a phone: EXPO_PUBLIC_SERVER_URL, an address
+ * the phone can reach. In the browser preview (development only) the server
+ * runs on the same computer as the page, so the page's own host is used: an
+ * address for the phone may not be reachable from the computer itself (WSL
+ * mirrored networking blocks it). "localhost" becomes 127.0.0.1 because the
+ * server listens on IPv4 only.
+ */
+function serverUrl() {
+  if (Platform.OS === "web" && typeof location !== "undefined") {
+    const host =
+      location.hostname === "localhost" ? "127.0.0.1" : location.hostname;
+    return `${location.protocol}//${host}:4000`;
+  }
+  return (
+    process.env.EXPO_PUBLIC_SERVER_URL ?? "http://localhost:4000"
+  ).replace(/\/$/, "");
+}
+export const SERVER_URL = serverUrl();
 
 const TOKEN_KEY = "recovery-field-session";
 
