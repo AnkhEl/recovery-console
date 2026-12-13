@@ -331,3 +331,68 @@ it("the live stream sends the backlog, then new events, without gaps", async () 
   assert.deepEqual(received, [1, 2]);
   socket.close();
 });
+
+async function issueOrder(id, orderId, unitId) {
+  const response = await call(
+    tokens.operator,
+    "POST",
+    `/v1/incidents/${id}/events`,
+    {
+      type: "order.issued",
+      payload: {
+        orderId,
+        unitId,
+        objective: { name: "Rivonia Rd × 5th St", coordinates: [28.06, -26.1] },
+      },
+    },
+  );
+  assert.equal(response.statusCode, 201, response.body);
+}
+const acknowledge = (token, id, orderId) =>
+  call(token, "POST", `/v1/incidents/${id}/events`, {
+    type: "order.acknowledged",
+    payload: { orderId },
+  });
+
+it("a feed acknowledges orders only for units it registered", async () => {
+  const id = await openIncident();
+  await call(tokens.simulator, "POST", `/v1/incidents/${id}/events`, {
+    type: "unit.joined",
+    payload: { unitId: "sim-unit", name: "Simulated unit" },
+  });
+  await call(tokens.operator, "POST", `/v1/incidents/${id}/events`, {
+    type: "unit.joined",
+    payload: { unitId: "crew-unit", name: "Crew unit" },
+  });
+  await issueOrder(id, "o-sim", "sim-unit");
+  await issueOrder(id, "o-crew", "crew-unit");
+  const own = await acknowledge(tokens.simulator, id, "o-sim");
+  assert.equal(own.statusCode, 201, own.body);
+  assert.deepEqual(own.json().event.actor, { kind: "system", id: "simulator" });
+  assert.equal(
+    (await acknowledge(tokens.simulator, id, "o-crew")).statusCode,
+    403,
+  );
+});
+
+it("a unit acknowledges only its own active order, once", async () => {
+  const id = await openIncident();
+  await issueOrder(id, "o-2", "unit-2");
+  assert.equal((await acknowledge(tokens.unit1, id, "o-2")).statusCode, 403);
+  assert.equal(
+    (await acknowledge(tokens.unit1, id, "no-such-order")).statusCode,
+    422,
+  );
+  await issueOrder(id, "o-1a", "unit-1");
+  await issueOrder(id, "o-1b", "unit-1");
+  // o-1a was replaced by o-1b.
+  assert.equal((await acknowledge(tokens.unit1, id, "o-1a")).statusCode, 422);
+  assert.equal((await acknowledge(tokens.unit1, id, "o-1b")).statusCode, 201);
+  assert.equal((await acknowledge(tokens.unit1, id, "o-1b")).statusCode, 422);
+  await issueOrder(id, "o-1c", "unit-1");
+  await call(tokens.operator, "POST", `/v1/incidents/${id}/events`, {
+    type: "order.cancelled",
+    payload: { orderId: "o-1c", reason: "Not needed" },
+  });
+  assert.equal((await acknowledge(tokens.unit1, id, "o-1c")).statusCode, 422);
+});

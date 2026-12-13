@@ -65,7 +65,12 @@ Estimates are **calculated in projections, never stored as reports**.
 - Trail segments join consecutive reports only when the gap between them is
   within that tolerance. A gap starts a new segment; nothing is drawn across it.
 - Orders move issued → acknowledged, or → cancelled. A unit has at most one
-  active order.
+  active order; a new order replaces it.
+- Only the unit an order is addressed to may acknowledge it, or the system feed
+  that registered that unit (the simulator acknowledges for its simulated
+  crews). The log records which one did. The server rejects acknowledging an
+  order that does not exist, was replaced or cancelled, or is already
+  acknowledged.
 - Sightings appear only once received, with their observed and received times.
 
 ## Components

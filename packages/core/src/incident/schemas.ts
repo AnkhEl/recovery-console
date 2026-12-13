@@ -84,8 +84,8 @@ export const appendEventRequest = z.discriminatedUnion("type", [
 export type AppendEventRequest = z.infer<typeof appendEventRequest>;
 
 /**
- * Which event types each kind of caller may append. Devices and adapters only
- * report positions; decisions (orders, closing) belong to operators.
+ * Which event types each kind of caller may append. Devices and adapters
+ * report; decisions (issuing and cancelling orders, closing) belong to operators.
  */
 export const PERMITTED_EVENT_TYPES: Record<
   Actor["kind"],
@@ -96,6 +96,8 @@ export const PERMITTED_EVENT_TYPES: Record<
     "vehicle.device_report",
     "unit.device_report",
     "unit.joined",
+    // Only for units this feed registered; checked by the server.
+    "order.acknowledged",
     "sighting.reported",
   ],
   unit: ["unit.device_report", "order.acknowledged", "sighting.reported"],

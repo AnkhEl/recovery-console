@@ -536,8 +536,14 @@ const describe = (event: IncidentEvent, view: IncidentView) => {
       return `${event.payload.name} joined`;
     case "order.issued":
       return `Order: ${unitName(event.payload.unitId)} → ${event.payload.objective.name}`;
-    case "order.acknowledged":
-      return `Order acknowledged`;
+    case "order.acknowledged": {
+      const order = view.orders.find(
+        (candidate) => candidate.orderId === event.payload.orderId,
+      );
+      return order
+        ? `${unitName(order.unitId)} acknowledged order → ${order.objective.name}`
+        : "Order acknowledged";
+    }
     case "order.cancelled":
       return `Order cancelled: ${event.payload.reason}`;
     case "sighting.reported":

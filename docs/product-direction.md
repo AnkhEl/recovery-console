@@ -99,6 +99,49 @@ Operators make the decisions, and the product can't encourage dangerous pursuit.
 - POPIA compliance.
 - Security-industry (PSiRA) and police partnership rules where relevant.
 
+### 7. Headline capability: coordinated interception
+
+Seeing every unit on a map is not enough to sell the product. Its main value is
+**helping all units work together to stop the vehicle**, the way the ghosts in
+Pac-Man each take a different role to trap Pac-Man. One unit follows at a safe
+distance or keeps watch, and the others get ahead of it and cover the routes it
+can escape by, so the vehicle runs out of ways out.
+
+For every unit the console recommends where to go and the best route to get
+there. It takes into account:
+
+- the vehicle's likely routes from its last confirmed report, with how likely
+  each is;
+- road rules: one-way streets, lanes, turn restrictions, road speeds;
+- live traffic and each unit's estimated time of arrival;
+- which escape routes are already covered, so units are spread out rather than
+  all following the vehicle.
+
+The recommendations update as new reports, sightings and acknowledgements
+arrive.
+
+How we build it, and how it stays safe:
+
+- **Interception and containment, not chasing.** Units get ahead of the vehicle
+  and close off its escape routes, and recommended routes follow road rules.
+  That is how the product helps apprehend the vehicle without encouraging
+  dangerous pursuit.
+- **The system recommends, the operator decides.** An operator approves each
+  recommendation before it becomes an order, and crews decide how to drive
+  safely.
+- **No AI needed for the first version.** It is route-finding on the road
+  network, an estimate of the vehicle's likely routes, and choosing the best
+  assignment of units to cut-off points. Machine learning can later improve
+  the estimate of where vehicles go, once there is real incident data. The
+  earlier AI ranking research did not pass its quality bar, so any AI part must
+  prove itself in the simulator before it ships.
+- **Start from existing work.** The training simulator's coordinated proposal
+  and team-coverage code are a first version of this. It moves to the live
+  console using a real routing engine (OSRM or Valhalla on OpenStreetMap data)
+  and, later, a traffic provider.
+- **Measure it.** The simulator harness tests every version of the
+  recommendations against many simulated chases before it ships.
+
 ## Phased roadmap
 
 - **Phase 0, reframe and restructure:**
@@ -129,6 +172,9 @@ Operators make the decisions, and the product can't encourage dangerous pursuit.
   - South Africa hosting and POPIA.
   - Contracted map and routing.
   - Monitoring.
+- **Coordinated interception (headline capability, section 7):** a first
+  version in the live console on the simulated feed as soon as sign-in exists,
+  so the demo shows it. Then real routing, traffic and field-app crews.
 - **Phase 4:**
   - ANPR integration.
   - Richer decision support, evaluated in the simulator harness before shipping.

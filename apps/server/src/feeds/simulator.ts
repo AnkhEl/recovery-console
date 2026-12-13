@@ -98,6 +98,11 @@ const nearestObjective = ([lon, lat]: readonly [number, number]) =>
       ? objective
       : best,
   );
+const simulatedUnitIds = new Set(initial.units.map((unit) => unit.unitId));
+const pendingAcks = new Map<
+  string,
+  { unitId: string; timer: ReturnType<typeof setTimeout> }
+>();
 const stream = new WebSocket(
   `${server.replace(/^http/, "ws")}/v1/incidents/${incidentId}/stream?token=${values.token}`,
 );
@@ -109,27 +114,57 @@ stream.addEventListener("message", (message) => {
   const event = data.event;
   if (data.type !== "event" || !event) return;
   if (event.type === "order.issued") {
+    const { orderId, unitId } = event.payload;
+    // Only this feed's own simulated units answer; others are not ours.
+    if (!simulatedUnitIds.has(unitId)) return;
     // A named junction the simulator knows wins; otherwise the nearest one.
     const objective =
       graph.objectives.find((o) => o.name === event.payload.objective.name) ??
       nearestObjective(event.payload.objective.coordinates);
-    const kind: Order["kind"] = run.actions.some(
-      (action) => action.unitId === event.payload.unitId,
-    )
-      ? "retask"
-      : "assign";
-    run.actions.push({
-      id: event.payload.orderId,
-      second,
-      unitId: event.payload.unitId,
-      kind,
-      objectiveId: objective.id,
-    });
-    console.log(
-      `${second}s order ${kind} ${event.payload.unitId} → ${objective.name}`,
-    );
+    // A newer order replaces one that was not yet acknowledged.
+    for (const [pendingId, pending] of pendingAcks)
+      if (pending.unitId === unitId) {
+        clearTimeout(pending.timer);
+        pendingAcks.delete(pendingId);
+      }
+    // The crew reads the order and acknowledges after a few seconds; the
+    // simulated unit starts moving only once it has acknowledged.
+    const delayMs = ((3 + Math.random() * 3) * 1000) / speed;
+    const timer = setTimeout(async () => {
+      pendingAcks.delete(orderId);
+      try {
+        await post(`/v1/incidents/${incidentId}/events`, {
+          type: "order.acknowledged",
+          payload: { orderId },
+        });
+      } catch (error) {
+        console.log(`order ${orderId} not acknowledged: ${String(error)}`);
+        return;
+      }
+      const kind: Order["kind"] = run.actions.some(
+        (action) => action.unitId === unitId,
+      )
+        ? "retask"
+        : "assign";
+      run.actions.push({
+        id: orderId,
+        second,
+        unitId,
+        kind,
+        objectiveId: objective.id,
+      });
+      console.log(
+        `${second}s ${unitId} acknowledged, ${kind} → ${objective.name}`,
+      );
+    }, delayMs);
+    pendingAcks.set(orderId, { unitId, timer });
   }
   if (event.type === "order.cancelled") {
+    const pending = pendingAcks.get(event.payload.orderId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      pendingAcks.delete(event.payload.orderId);
+    }
     const order = run.actions.find(
       (action) => action.id === event.payload.orderId,
     );
@@ -228,5 +263,6 @@ for (second = 0; second <= DURATION; second++) {
   }
   await new Promise((resolve) => setTimeout(resolve, 1000 / speed));
 }
+for (const pending of pendingAcks.values()) clearTimeout(pending.timer);
 console.log("Simulation finished; incident left open for review.");
 stream.close();

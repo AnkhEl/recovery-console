@@ -10,6 +10,7 @@ import {
   type OpenIncidentRequest,
 } from "@recovery-console/core/incident/schemas";
 import type { Caller } from "./auth";
+import type { PoolClient } from "pg";
 import { transaction, type Database } from "./db";
 
 export class ForbiddenError extends Error {}
@@ -59,6 +60,60 @@ function assertUnitActsAsItself(caller: Caller, request: AppendEventRequest) {
     (payload.reporter?.kind !== "unit" || payload.reporter.unitId !== unitId)
   )
     throw new ForbiddenError("A unit may only report sightings as itself");
+}
+
+type Queryable = Pick<PoolClient, "query">;
+
+/**
+ * An order may be acknowledged once, while it is the unit's active order, by
+ * the unit it is addressed to or by the system feed that registered that unit
+ * (for example the simulator acting for its simulated crews). The log records
+ * which of the two acknowledged it.
+ */
+async function assertMayAcknowledge(
+  client: Queryable,
+  caller: Caller,
+  incidentId: string,
+  orderId: string,
+) {
+  const order = await client.query<{ unit_id: string }>(
+    `SELECT payload->>'unitId' AS unit_id FROM incident_events
+      WHERE incident_id = $1 AND type = 'order.issued' AND payload->>'orderId' = $2`,
+    [incidentId, orderId],
+  );
+  const unitId = order.rows[0]?.unit_id;
+  if (!unitId) throw new InvalidEventError("No such order in this incident");
+  if (caller.actor.kind === "unit" && caller.actor.id !== unitId)
+    throw new ForbiddenError("A unit may only acknowledge its own orders");
+  if (caller.actor.kind === "system") {
+    const joined = await client.query(
+      `SELECT 1 FROM incident_events
+        WHERE incident_id = $1 AND type = 'unit.joined'
+          AND payload->>'unitId' = $2
+          AND actor->>'kind' = 'system' AND actor->>'id' = $3`,
+      [incidentId, unitId, caller.actor.id],
+    );
+    if (!joined.rowCount)
+      throw new ForbiddenError(
+        "A feed may only acknowledge orders for units it registered",
+      );
+  }
+  const state = await client.query<{ latest: string | null; closed: boolean }>(
+    `SELECT
+       (SELECT payload->>'orderId' FROM incident_events
+         WHERE incident_id = $1 AND type = 'order.issued'
+           AND payload->>'unitId' = $3
+         ORDER BY sequence DESC LIMIT 1) AS latest,
+       EXISTS (SELECT 1 FROM incident_events
+         WHERE incident_id = $1
+           AND type IN ('order.cancelled', 'order.acknowledged')
+           AND payload->>'orderId' = $2) AS closed`,
+    [incidentId, orderId, unitId],
+  );
+  if (state.rows[0].latest !== orderId || state.rows[0].closed)
+    throw new InvalidEventError(
+      "The order is no longer active (replaced, cancelled or already acknowledged)",
+    );
 }
 
 export class EventStore {
@@ -116,6 +171,13 @@ export class EventStore {
       // Another organisation's incident is indistinguishable from none.
       if (!rows[0]) throw new NotFoundError("Incident not found");
       if (rows[0].closed_at) throw new ForbiddenError("Incident is closed");
+      if (request.type === "order.acknowledged")
+        await assertMayAcknowledge(
+          client,
+          caller,
+          incidentId,
+          request.payload.orderId,
+        );
       if (request.type === "incident.closed")
         await client.query(
           "UPDATE incidents SET closed_at = now() WHERE id = $1",
