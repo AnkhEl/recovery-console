@@ -47,6 +47,16 @@ async function post(
   return (await response.json()) as { incidentId?: string };
 }
 
+// Fail early with a clear message when the incident server is not running.
+try {
+  await fetch(`${server}/health`);
+} catch {
+  console.error(
+    `The incident server is not reachable at ${server}.\nStart it in another terminal with \`npm run server\` (and the database with \`npm run db\`), then run the feed again.`,
+  );
+  process.exit(1);
+}
+
 const graph = new CoordinationGraph(
   JSON.parse(
     readFileSync(
@@ -76,7 +86,7 @@ const initial = source.snapshot(0, run);
 for (const unit of initial.units)
   await post(`/v1/incidents/${incidentId}/events`, {
     type: "unit.joined",
-    payload: { unitId: unit.unitId, name: `${unit.unitName} (simulated)` },
+    payload: { unitId: unit.unitId, name: unit.unitName },
   });
 
 // Operator orders → simulator actions, at the scenario second they arrive.

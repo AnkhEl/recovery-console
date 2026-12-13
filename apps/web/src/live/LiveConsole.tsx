@@ -12,6 +12,7 @@ import type {
 } from "@recovery-console/core/incident/events";
 import type { IncidentView } from "@recovery-console/core/incident/projection";
 import { ApiError, IncidentApi, type IncidentSummary } from "./api";
+import { formatAge } from "./format";
 import { LiveMap, UNIT_REPORT_STALE_SECONDS } from "./LiveMap";
 import { useLiveIncident, type StreamStatus } from "./useLiveIncident";
 import "./live.css";
@@ -291,8 +292,8 @@ function VehicleSection({ view }: { view: IncidentView }) {
         <>
           <p className={`live-connectivity ${view.connectivity}`}>
             {view.connectivity === "signal_lost"
-              ? `Signal lost. The marker shows the last confirmed report, ${view.reportAgeSeconds}s old; the vehicle has moved since.`
-              : `Reporting · last confirmed report ${view.reportAgeSeconds}s old`}
+              ? `Signal lost. The marker shows the last confirmed report, ${formatAge(view.reportAgeSeconds ?? 0)} old; the vehicle has moved since.`
+              : `Reporting · last confirmed report ${formatAge(view.reportAgeSeconds ?? 0)} old`}
           </p>
           <dl className="live-facts">
             <dt>Device time</dt>
@@ -364,7 +365,7 @@ function UnitsSection({
                 <span className={stale ? "stale" : undefined}>
                   {unit.reportAgeSeconds === null
                     ? "no position reported"
-                    : `position ${unit.reportAgeSeconds}s old`}
+                    : `position ${formatAge(unit.reportAgeSeconds)} old`}
                 </span>
               </button>
               {order && (

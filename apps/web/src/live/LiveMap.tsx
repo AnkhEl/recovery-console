@@ -3,6 +3,7 @@ import * as Cesium from "cesium";
 import type { Coordinates } from "@recovery-console/core/model";
 import type { IncidentView } from "@recovery-console/core/incident/projection";
 import { EntityLayer } from "../components/map/entityLayer";
+import { formatAge } from "./format";
 import { alignHeadingArrow } from "../components/map/direction";
 import { VEHICLE_ENTITY_ID } from "../components/map/markers";
 import {
@@ -20,6 +21,9 @@ import {
   type MapPickHandlers,
   type ViewerMarkers,
 } from "../components/map/useMapViewer";
+
+/** Screen distance (pixels) within which marker labels are stacked. */
+const LABEL_CLEARANCE = { x: 150, y: 26 };
 
 /** A unit report older than this is labelled with its age. */
 export const UNIT_REPORT_STALE_SECONDS = 30;
@@ -71,7 +75,7 @@ class LiveMarkers implements ViewerMarkers {
       vehicle.point!.color = constant(color(lost ? STALE : VEHICLE));
       vehicle.label!.text = constant(
         lost
-          ? `${view.vehicleLabel} · LAST CONFIRMED · ${view.reportAgeSeconds}s old`
+          ? `${view.vehicleLabel} · LAST CONFIRMED · ${formatAge(view.reportAgeSeconds ?? 0)} old`
           : `${view.vehicleLabel} · CONFIRMED`,
       );
       vehicle.billboard!.show = constant(
@@ -102,7 +106,9 @@ class LiveMarkers implements ViewerMarkers {
         color(stale ? STALE : selected ? "#c2e3ff" : UNIT),
       );
       entity.label!.text = constant(
-        stale ? `${unit.name} · ${unit.reportAgeSeconds}s old` : unit.name,
+        stale
+          ? `${unit.name} · ${formatAge(unit.reportAgeSeconds ?? 0)} old`
+          : unit.name,
       );
       entity.billboard!.show = constant(
         !stale &&
@@ -113,6 +119,39 @@ class LiveMarkers implements ViewerMarkers {
     this.units.forEach((entity, id) => {
       if (!shown.has(id)) entity.show = false;
     });
+  }
+
+  /**
+   * Stack the labels of markers that sit close together on screen, so each
+   * name stays readable. Runs before each frame; the camera may have moved.
+   */
+  declutterLabels() {
+    const viewer = this.viewer;
+    if (!viewer) return;
+    const time = viewer.clock.currentTime;
+    const placed: Cesium.Cartesian2[] = [];
+    let changed = false;
+    for (const entity of [this.vehicle, ...this.units.values()]) {
+      if (!entity?.show || !entity.label) continue;
+      const position = entity.position?.getValue(time);
+      const screen =
+        position && viewer.scene.cartesianToCanvasCoordinates(position);
+      if (!screen) continue;
+      const below = placed.filter(
+        (other) =>
+          Math.abs(other.x - screen.x) < LABEL_CLEARANCE.x &&
+          Math.abs(other.y - screen.y) < LABEL_CLEARANCE.y,
+      ).length;
+      placed.push(screen);
+      const offsetY = -34 - below * LABEL_CLEARANCE.y;
+      const current = entity.label.pixelOffset?.getValue(time) as
+        Cesium.Cartesian2 | undefined;
+      if (current?.y !== offsetY) {
+        entity.label.pixelOffset = constant(new Cesium.Cartesian2(0, offsetY));
+        changed = true;
+      }
+    }
+    if (changed) viewer.scene.requestRender();
   }
 
   updateHeadings(view: IncidentView | null) {
@@ -201,40 +240,52 @@ const sightingLayer = () =>
       ]),
   });
 
-/** Objectives of active orders: where an operator asked a unit to position. */
+/**
+ * Objectives of active orders: where an operator asked a unit to position.
+ * A pin coloured by acknowledgement; only the selected unit's objective is
+ * labelled, so nearby objectives do not bury the markers. The panel lists all.
+ */
+type ObjectiveInput = { view: IncidentView; selectedUnit: string | null };
 const objectiveLayer = () =>
-  new EntityLayer<IncidentView>({
-    key: (view) =>
+  new EntityLayer<ObjectiveInput>({
+    key: ({ view, selectedUnit }) =>
+      `${selectedUnit}#` +
       view.units
         .map(
           (unit) => `${unit.activeOrder?.orderId}:${unit.activeOrder?.status}`,
         )
         .join("|"),
-    build: (view) =>
+    build: ({ view, selectedUnit }) =>
       view.units.flatMap((unit) => {
         const order = unit.activeOrder;
         if (!order) return [];
+        const acknowledged = order.status === "acknowledged";
+        const selected = unit.unitId === selectedUnit;
         return [
           {
             id: `live-objective-${order.orderId}`,
             position: degreePosition(order.objective.coordinates),
             point: {
-              pixelSize: 11,
+              pixelSize: selected ? 13 : 10,
               color: color("#0c1421"),
-              outlineColor: color(UNIT),
+              outlineColor: color(acknowledged ? "#65dec7" : STALE),
               outlineWidth: 3,
               disableDepthTestDistance: Infinity,
             },
-            label: {
-              text: `${unit.name} → ${order.objective.name} · ${order.status === "acknowledged" ? "ACKNOWLEDGED" : "AWAITING ACK"}`,
-              font: "600 12px sans-serif",
-              fillColor: Cesium.Color.WHITE,
-              showBackground: true,
-              backgroundColor: color("#102034", 0.9),
-              verticalOrigin: Cesium.VerticalOrigin.TOP,
-              pixelOffset: new Cesium.Cartesian2(0, 12),
-              disableDepthTestDistance: Infinity,
-            },
+            ...(selected
+              ? {
+                  label: {
+                    text: `Objective: ${order.objective.name} · ${acknowledged ? "acknowledged" : "awaiting ack"}`,
+                    font: "600 12px sans-serif",
+                    fillColor: Cesium.Color.WHITE,
+                    showBackground: true,
+                    backgroundColor: color("#102034", 0.9),
+                    verticalOrigin: Cesium.VerticalOrigin.TOP,
+                    pixelOffset: new Cesium.Cartesian2(0, 12),
+                    disableDepthTestDistance: Infinity,
+                  },
+                }
+              : {}),
           },
         ];
       }),
@@ -278,7 +329,10 @@ export function LiveMap({
     objectives: objectiveLayer(),
   }));
   const latest = useRef(view);
-  const preRender = useRef(() => layers.markers.updateHeadings(latest.current));
+  const preRender = useRef(() => {
+    layers.markers.updateHeadings(latest.current);
+    layers.markers.declutterLabels();
+  });
   const pickHandlers = useRef<MapPickHandlers>({
     onSelectUnit,
     onFollow: () => {},
@@ -329,7 +383,7 @@ export function LiveMap({
     layers.markers.sync(view, selectedUnit);
     layers.trail.sync(viewer, view);
     layers.sightings.sync(viewer, view);
-    layers.objectives.sync(viewer, view);
+    layers.objectives.sync(viewer, { view, selectedUnit });
     if (!fitted.current && view.lastConfirmedReport) {
       fitted.current = true;
       fit();
