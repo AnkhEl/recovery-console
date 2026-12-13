@@ -17,6 +17,10 @@ import {
 /** A session lasts one shift; sign in again after it. */
 export const SESSION_HOURS = 12;
 
+/** Session tokens start with this, so a bearer token can be told apart from
+ * a machine access token (`rc_`). */
+export const SESSION_TOKEN_PREFIX = "rcs_";
+
 export class WeakPasswordError extends Error {}
 
 export async function createUser(
@@ -56,6 +60,9 @@ type UserRow = {
   role: Role;
   organisation_id: string;
   organisation_name: string;
+  shift_id?: string | null;
+  unit_id?: string | null;
+  unit_name?: string | null;
 };
 const toSessionUser = (row: UserRow): SessionUser => ({
   userId: row.id,
@@ -64,6 +71,10 @@ const toSessionUser = (row: UserRow): SessionUser => ({
   role: row.role,
   organisationId: row.organisation_id,
   organisationName: row.organisation_name,
+  shift:
+    row.shift_id && row.unit_id && row.unit_name
+      ? { shiftId: row.shift_id, unitId: row.unit_id, unitName: row.unit_name }
+      : null,
 });
 
 /** Check an email and password; returns the user, or null. Always hashes, so
@@ -89,7 +100,7 @@ export async function checkCredentials(
 }
 
 export async function startSession(db: Database, userId: string) {
-  const token = randomBytes(32).toString("base64url");
+  const token = `${SESSION_TOKEN_PREFIX}${randomBytes(32).toString("base64url")}`;
   await db.query(
     `INSERT INTO sessions (token_hash, user_id, expires_at)
      VALUES ($1, $2, now() + make_interval(hours => $3))`,
@@ -102,12 +113,16 @@ export async function sessionUser(
   db: Database,
   token: string,
 ): Promise<SessionUser | null> {
+  // A shift counts only while it is open and its unit is still active.
   const { rows } = await db.query<UserRow>(
     `SELECT u.id, u.name, u.email, u.role, u.organisation_id,
-            o.name AS organisation_name
+            o.name AS organisation_name,
+            sh.id AS shift_id, un.id AS unit_id, un.name AS unit_name
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        JOIN organisations o ON o.id = u.organisation_id
+       LEFT JOIN unit_shifts sh ON sh.id = s.shift_id AND sh.ended_at IS NULL
+       LEFT JOIN units un ON un.id = sh.unit_id AND un.disabled_at IS NULL
       WHERE s.token_hash = $1 AND s.revoked_at IS NULL
         AND s.expires_at > now() AND u.disabled_at IS NULL`,
     [hashToken(token)],
@@ -116,6 +131,13 @@ export async function sessionUser(
 }
 
 export async function endSession(db: Database, token: string) {
+  // Signing out ends the shift too.
+  await db.query(
+    `UPDATE unit_shifts SET ended_at = now()
+      WHERE ended_at IS NULL AND id =
+        (SELECT shift_id FROM sessions WHERE token_hash = $1)`,
+    [hashToken(token)],
+  );
   await db.query(
     "UPDATE sessions SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL",
     [hashToken(token)],

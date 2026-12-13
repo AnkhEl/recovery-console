@@ -103,15 +103,30 @@ Estimates are **calculated in projections, never stored as reports**.
 - **Access tokens are for machines only** (feeds, adapters, field devices),
   sent as `Authorization: Bearer`. Operator tokens issued before sign-in
   existed were revoked by migration 002.
-- Accounts are created with `npm run user:create` until an admin screen exists.
+- **Crew** (role `crew`) sign in on the field app only (`POST
+/v1/field/session`), which returns a bearer session token (`rcs_…`)
+  instead of a cookie; console roles cannot sign in there and crew cannot
+  sign in on the console. Until a crew member starts a shift
+  (`PUT /v1/field/shift`) they can only list units and manage their session.
+  Signing out ends the shift. The field app's browser preview may call the
+  API cross-origin with bearer tokens only (`FIELD_APP_ORIGINS`).
+- Accounts are created with `npm run user:create`, and units with
+  `npm run unit:create`, until an admin screen exists.
   Later: company single sign-on (OIDC/SAML) and a second sign-in factor.
 - Adapters: one module per tracker vendor, each converting vendor messages to
   `vehicle.device_report` events. The simulator is the first adapter.
 - `apps/web`: live mode subscribes to an incident; training mode keeps the
   current simulator replay.
-- `apps/field` (Phase 2): unit app for orders, acknowledgements and sightings.
-  It stays in this repository for now and will move to its own repository
-  later. To keep that move simple it uses shared code only through
-  `@recovery-console/core`, and the server only through its API. Splitting
-  means publishing core as a versioned package, moving the folder with its
+- `apps/field`: the crew app (React Native, Expo). Crew members have their
+  own accounts (role `crew`) and sign in with a bearer session token kept in
+  the phone's secure storage. Each shift they choose the unit they are
+  working with; the shift is recorded (`unit_shifts`) and can change at any
+  time. Their events carry an actor of kind `crew` naming the person and the
+  unit. Crew may only report their unit's position, acknowledge their unit's
+  orders and report sightings, on incidents their unit has joined; operators
+  add registered units (`units`) to incidents. The app stays in this
+  repository for now and will move to its own repository later. To keep
+  that move simple it uses shared code only through `@recovery-console/core`
+  (enforced by lint), and the server only through its API. Splitting means
+  publishing core as a versioned package, moving the folder with its
   history, and giving it its own CI.

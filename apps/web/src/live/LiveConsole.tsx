@@ -6,6 +6,7 @@ import {
   type FormEvent,
 } from "react";
 import type { Coordinates } from "@recovery-console/core/model";
+import { actorLabel } from "@recovery-console/core/incident/events";
 import type {
   IncidentEvent,
   IsoTime,
@@ -13,6 +14,7 @@ import type {
 import type { IncidentView } from "@recovery-console/core/incident/projection";
 import {
   mayAppend,
+  type RegisteredUnit,
   type Role,
   type SessionUser,
 } from "@recovery-console/core/incident/schemas";
@@ -49,6 +51,7 @@ const ROLE_LABEL: Record<Role, string> = {
   operator: "Operator",
   supervisor: "Supervisor",
   admin: "Admin",
+  crew: "Crew",
 };
 
 export function LiveConsole() {
@@ -613,8 +616,84 @@ function UnitsSection({
           );
         })}
       </ul>
+      {view.status === "open" && <AddUnit api={api} view={view} />}
       {error && <p role="alert">{error}</p>}
     </section>
+  );
+}
+
+/** Add one of the organisation's registered units to the incident. */
+function AddUnit({ api, view }: { api: IncidentApi; view: IncidentView }) {
+  const [units, setUnits] = useState<RegisteredUnit[] | null>(null);
+  const [choice, setChoice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api.listUnits().then(
+      (list) => active && setUnits(list),
+      (caught) => active && setError(errorMessage(caught)),
+    );
+    return () => {
+      active = false;
+    };
+  }, [api]);
+  const available = (units ?? []).filter(
+    (unit) => !view.units.some((joined) => joined.unitId === unit.unitId),
+  );
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    const unit = available.find((item) => item.unitId === choice);
+    if (!unit) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.append(view.incidentId, {
+        type: "unit.joined",
+        payload: { unitId: unit.unitId, name: unit.name },
+      });
+      setChoice("");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (units && units.length === 0)
+    return (
+      <p className="live-note">
+        No units are registered for your organisation yet. An admin registers
+        them (npm run unit:create).
+      </p>
+    );
+  return (
+    <form className="live-add-unit" onSubmit={add}>
+      <label htmlFor="add-unit">Add a unit to this incident</label>
+      <div>
+        <select
+          id="add-unit"
+          value={choice}
+          onChange={(event) => setChoice(event.target.value)}
+          disabled={!available.length}
+        >
+          <option value="">
+            {available.length ? "Choose a unit" : "All units are added"}
+          </option>
+          {available.map((unit) => (
+            <option key={unit.unitId} value={unit.unitId}>
+              {unit.name}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={!choice || busy}>
+          Add unit
+        </button>
+      </div>
+      <p className="live-note">
+        Crews on shift with the unit then see this incident on the field app.
+      </p>
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }
 
@@ -790,11 +869,7 @@ function ActivitySection({ view }: { view: IncidentView }) {
           <li key={event.eventId}>
             <time dateTime={event.recordedAt}>{clock(event.recordedAt)}</time>
             <span>{text}</span>
-            <small>
-              {event.actor.kind === "operator"
-                ? event.actor.name
-                : event.actor.id}
-            </small>
+            <small>{actorLabel(event.actor)}</small>
           </li>
         ))}
       </ol>

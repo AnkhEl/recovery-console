@@ -376,3 +376,13 @@
   padding: 0;
   margin: 0.4rem 0;
 }
+.live-add-unit {
+  margin-top: 0.75rem;
+}
+.live-add-unit > div {
+  display: flex;
+  gap: 0.5rem;
+}
+.live-add-unit select {
+  flex: 1;
+}

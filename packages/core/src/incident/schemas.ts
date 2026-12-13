@@ -101,6 +101,8 @@ export const PERMITTED_EVENT_TYPES: Record<
     "sighting.reported",
   ],
   unit: ["unit.device_report", "order.acknowledged", "sighting.reported"],
+  // Only for their own unit, on incidents it has joined; checked by the server.
+  crew: ["unit.device_report", "order.acknowledged", "sighting.reported"],
   operator: [
     "incident.closed",
     "unit.joined",
@@ -119,10 +121,17 @@ export const MAY_OPEN_INCIDENTS: readonly Actor["kind"][] = [
 
 /**
  * Roles of people who sign in. Operators run incidents and issue orders;
- * supervisors may also close incidents; admins also manage users.
+ * supervisors may also close incidents; admins also manage users. Crew
+ * members staff units and sign in only on the field app.
  */
-export const ROLES = ["operator", "supervisor", "admin"] as const;
+export const ROLES = ["operator", "supervisor", "admin", "crew"] as const;
 export type Role = (typeof ROLES)[number];
+/** Roles that sign in on the console; crew sign in on the field app. */
+export const CONSOLE_ROLES: readonly Role[] = [
+  "operator",
+  "supervisor",
+  "admin",
+];
 
 /** Event types only supervisors and admins may append. */
 export const SUPERVISOR_EVENT_TYPES: readonly IncidentEventType[] = [
@@ -138,7 +147,7 @@ export const signInRequest = z.object({
 });
 export type SignInRequest = z.infer<typeof signInRequest>;
 
-/** The signed-in person, as the console sees them. */
+/** The signed-in person, as the console or field app sees them. */
 export type SessionUser = {
   userId: string;
   name: string;
@@ -146,4 +155,13 @@ export type SessionUser = {
   role: Role;
   organisationId: string;
   organisationName: string;
+  /** Field app only: the unit this crew member is on shift with, if any. */
+  shift?: Shift | null;
 };
+
+export type Shift = { shiftId: string; unitId: string; unitName: string };
+
+/** A unit the organisation has registered. */
+export type RegisteredUnit = { unitId: string; name: string };
+
+export const startShiftRequest = z.object({ unitId: id });

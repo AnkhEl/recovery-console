@@ -35,7 +35,28 @@ npm run feed:simulator -- --token <simulator token> --seed 2 --speed 1
 
 The feed opens a simulated incident and posts vehicle and unit device reports and unit sightings as the simulator produces them; during a scheduled outage it posts nothing. Open **http://localhost:5173/live** (the dev server proxies `/v1` to the incident server), sign in with your email and password, and choose the incident: the map and panel follow it live. Orders issued there (choose a unit, name the objective, pick its location on the map) reach the simulated units through the stream. The **Interception plan** section recommends a cut-off junction and legal route for each unit so that together they close off the vehicle's likely escape routes; it is an estimate, drawn dashed on the map, and becomes an order only when you issue it. The training simulator stays at `/`.
 
-People sign in with email and password (roles: operator, supervisor, admin; only supervisors and admins close incidents). Sessions are HttpOnly cookies that last one 12-hour shift. Access tokens are for machines only: the simulator feed, tracker adapters and field devices. Server integration tests run in `npm test` when the database is up and are skipped otherwise.
+People sign in with email and password (roles: operator, supervisor, admin and crew; only supervisors and admins close incidents; crew sign in on the field app only). Sessions are HttpOnly cookies that last one 12-hour shift. Access tokens are for machines only: the simulator feed, tracker adapters and field devices. Server integration tests run in `npm test` when the database is up and are skipped otherwise.
+
+### Field app for crews (`apps/field`)
+
+A React Native (Expo) app for unit crews. A crew member signs in, chooses the unit they are working with on this shift (it can change every shift, or during one), and on incidents their unit has been added to: shares the unit's position, sees and acknowledges orders, opens directions to the objective, and reports sightings. Everything they send is recorded as the person acting for the unit, for example "Thandi Mokoena (Unit 04)".
+
+```sh
+npm run unit:create -- --name "Unit 04"                                   # register a unit (admin task)
+npm run user:create -- --email crew@example.com --name "Crew Name" --role crew
+npm run field:web                                                         # browser preview on http://localhost:8081
+```
+
+In the console, open an incident and use **Add a unit to this incident**; the crew then see it in the app.
+
+**On a phone (no emulator or special IDE needed):** install **Expo Go** from the Play Store or App Store. The phone must reach both the app's development server and the incident server, so on Windows turn on WSL mirrored networking once (add `[wsl2]` and `networkingMode=mirrored` to `%UserProfile%\.wslconfig`, then run `wsl --shutdown` in PowerShell and reopen WSL) and allow Node through the Windows firewall when asked. Then, with the phone on the same Wi-Fi as the PC:
+
+```sh
+HOST=0.0.0.0 npm run server                                        # incident server, reachable on your network
+EXPO_PUBLIC_SERVER_URL=http://<your PC's Wi-Fi IP>:4000 npm run field   # shows a QR code
+```
+
+Scan the QR code with the phone's camera (iPhone) or with Expo Go (Android). Find the PC's Wi-Fi IP with `ipconfig` in Windows. `HOST=0.0.0.0` exposes the development server to your local network: use it only on a network you trust. In this version the app shares the position only while its incident screen is open; sharing in the background needs an installable build (Expo EAS), planned before a pilot.
 
 ### WSL with Windows Chrome
 

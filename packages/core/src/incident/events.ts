@@ -8,8 +8,33 @@ export type IsoTime = string;
 export type Actor =
   | { kind: "device"; id: string }
   | { kind: "operator"; id: string; name: string }
+  /** A machine credential for a unit (for example an in-vehicle tracker). */
   | { kind: "unit"; id: string }
+  /** A person signed in on the field app, acting for the unit they staff. */
+  | {
+      kind: "crew";
+      id: string;
+      name: string;
+      unitId: string;
+      unitName: string;
+    }
   | { kind: "system"; id: string };
+
+/** The unit an actor acts for, if any: a unit itself, or a crew member's unit. */
+export const actingUnitId = (actor: Actor): string | null =>
+  actor.kind === "unit"
+    ? actor.id
+    : actor.kind === "crew"
+      ? actor.unitId
+      : null;
+
+/** How the activity log names who did something. */
+export const actorLabel = (actor: Actor): string =>
+  actor.kind === "operator"
+    ? actor.name
+    : actor.kind === "crew"
+      ? `${actor.name} (${actor.unitName})`
+      : actor.id;
 
 /** Fields every event carries. `sequence` and `recordedAt` are server-assigned. */
 type EventBase<Type extends string, Payload> = {

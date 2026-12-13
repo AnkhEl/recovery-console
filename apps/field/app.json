@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Recovery Field",
+    "slug": "recovery-field",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0c1421",
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Your unit's position is shared with your control room while you are on shift and an incident is open."
+      }
+    },
+    "android": {
+      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Your unit's position is shared with your control room while you are on shift and an incident is open."
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}

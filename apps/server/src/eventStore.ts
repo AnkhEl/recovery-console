@@ -2,7 +2,10 @@
 // incident_events; it assigns every server-owned field.
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import type { IncidentEvent } from "@recovery-console/core/incident/events";
+import {
+  actingUnitId,
+  type IncidentEvent,
+} from "@recovery-console/core/incident/events";
 import {
   MAY_OPEN_INCIDENTS,
   mayAppend,
@@ -46,10 +49,10 @@ const toEvent = (row: EventRow) =>
     payload: row.payload,
   }) as IncidentEvent;
 
-/** A unit may only report, acknowledge or sight as itself. */
+/** A unit, or a crew member for their unit, may only report or sight as that unit. */
 function assertUnitActsAsItself(caller: Caller, request: AppendEventRequest) {
-  if (caller.actor.kind !== "unit") return;
-  const unitId = caller.actor.id;
+  const unitId = actingUnitId(caller.actor);
+  if (!unitId) return;
   const payload = request.payload as {
     unitId?: string;
     reporter?: { kind: string; unitId?: string };
@@ -61,6 +64,22 @@ function assertUnitActsAsItself(caller: Caller, request: AppendEventRequest) {
     (payload.reporter?.kind !== "unit" || payload.reporter.unitId !== unitId)
   )
     throw new ForbiddenError("A unit may only report sightings as itself");
+}
+
+/** Crew see and act only on incidents their unit has been added to. */
+async function crewUnitJoined(
+  client: Queryable,
+  caller: Caller,
+  incidentId: string,
+) {
+  if (caller.actor.kind !== "crew") return true;
+  const { rowCount } = await client.query(
+    `SELECT 1 FROM incident_events
+      WHERE incident_id = $1 AND type = 'unit.joined'
+        AND payload->>'unitId' = $2`,
+    [incidentId, caller.actor.unitId],
+  );
+  return Boolean(rowCount);
 }
 
 type Queryable = Pick<PoolClient, "query">;
@@ -84,7 +103,8 @@ async function assertMayAcknowledge(
   );
   const unitId = order.rows[0]?.unit_id;
   if (!unitId) throw new InvalidEventError("No such order in this incident");
-  if (caller.actor.kind === "unit" && caller.actor.id !== unitId)
+  const actingUnit = actingUnitId(caller.actor);
+  if (actingUnit !== null && actingUnit !== unitId)
     throw new ForbiddenError("A unit may only acknowledge its own orders");
   if (caller.actor.kind === "system") {
     const joined = await client.query(
@@ -115,6 +135,37 @@ async function assertMayAcknowledge(
     throw new InvalidEventError(
       "The order is no longer active (replaced, cancelled or already acknowledged)",
     );
+}
+
+/**
+ * Operators add the organisation's registered units to an incident, once
+ * each. The unit's registered name is recorded, whatever the request said.
+ */
+async function registeredUnitJoining(
+  client: Queryable,
+  organisationId: string,
+  incidentId: string,
+  request: Extract<AppendEventRequest, { type: "unit.joined" }>,
+): Promise<AppendEventRequest> {
+  const unit = await client.query<{ name: string }>(
+    `SELECT name FROM units
+      WHERE id = $1 AND organisation_id = $2 AND disabled_at IS NULL`,
+    [request.payload.unitId, organisationId],
+  );
+  if (!unit.rows[0])
+    throw new InvalidEventError("No such unit in your organisation");
+  const joined = await client.query(
+    `SELECT 1 FROM incident_events
+      WHERE incident_id = $1 AND type = 'unit.joined'
+        AND payload->>'unitId' = $2`,
+    [incidentId, request.payload.unitId],
+  );
+  if (joined.rowCount)
+    throw new InvalidEventError("The unit is already part of this incident");
+  return {
+    type: "unit.joined",
+    payload: { unitId: request.payload.unitId, name: unit.rows[0].name },
+  };
 }
 
 export class EventStore {
@@ -175,7 +226,16 @@ export class EventStore {
       );
       // Another organisation's incident is indistinguishable from none.
       if (!rows[0]) throw new NotFoundError("Incident not found");
+      if (!(await crewUnitJoined(client, caller, incidentId)))
+        throw new NotFoundError("Incident not found");
       if (rows[0].closed_at) throw new ForbiddenError("Incident is closed");
+      if (request.type === "unit.joined" && caller.actor.kind === "operator")
+        request = await registeredUnitJoining(
+          client,
+          caller.organisationId,
+          incidentId,
+          request,
+        );
       if (request.type === "order.acknowledged")
         await assertMayAcknowledge(
           client,
@@ -206,15 +266,22 @@ export class EventStore {
   }
 
   async listIncidents(caller: Caller) {
+    // Crew see only incidents their unit has been added to.
+    const crewUnit = caller.actor.kind === "crew" ? caller.actor.unitId : null;
     const { rows } = await this.db.query<{
       id: string;
       title: string;
       opened_at: Date;
       closed_at: Date | null;
     }>(
-      `SELECT id, title, opened_at, closed_at FROM incidents
-        WHERE organisation_id = $1 ORDER BY opened_at DESC LIMIT 100`,
-      [caller.organisationId],
+      `SELECT id, title, opened_at, closed_at FROM incidents i
+        WHERE organisation_id = $1
+          AND ($2::text IS NULL OR EXISTS (
+            SELECT 1 FROM incident_events e
+             WHERE e.incident_id = i.id AND e.type = 'unit.joined'
+               AND e.payload->>'unitId' = $2))
+        ORDER BY opened_at DESC LIMIT 100`,
+      [caller.organisationId, crewUnit],
     );
     return rows.map((row) => ({
       incidentId: row.id,
@@ -229,7 +296,8 @@ export class EventStore {
       "SELECT 1 FROM incidents WHERE id = $1 AND organisation_id = $2",
       [incidentId, caller.organisationId],
     );
-    if (!rowCount) throw new NotFoundError("Incident not found");
+    if (!rowCount || !(await crewUnitJoined(this.db, caller, incidentId)))
+      throw new NotFoundError("Incident not found");
   }
 
   private async insert(

@@ -9,7 +9,8 @@
     "migrate": "tsx src/migrate.ts",
     "seed": "tsx src/seed.ts",
     "feed:simulator": "tsx src/feeds/simulator.ts",
-    "user:create": "tsx src/cli/createUser.ts"
+    "user:create": "tsx src/cli/createUser.ts",
+    "unit:create": "tsx src/cli/createUnit.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

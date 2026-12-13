@@ -14,7 +14,8 @@ const compiled = await build({
       export { createDatabase } from "./apps/server/src/db.ts";
       export { migrate } from "./apps/server/src/migrate.ts";
       export { issueToken } from "./apps/server/src/auth.ts";
-      export { createUser } from "./apps/server/src/users.ts";`,
+      export { createUser } from "./apps/server/src/users.ts";
+      export { createUnit } from "./apps/server/src/units.ts";`,
     resolveDir: process.cwd(),
     sourcefile: "server-entry.ts",
   },
@@ -32,10 +33,16 @@ const compiled = await build({
   },
 });
 void compiled;
-const { buildApp, createDatabase, migrate, issueToken, createUser } =
-  await import(
-    pathToFileURL("node_modules/.cache/recovery-tests/server-entry.mjs").href
-  );
+const {
+  buildApp,
+  createDatabase,
+  migrate,
+  issueToken,
+  createUser,
+  createUnit,
+} = await import(
+  pathToFileURL("node_modules/.cache/recovery-tests/server-entry.mjs").href
+);
 
 const db = createDatabase(
   process.env.DATABASE_URL ??
@@ -512,6 +519,182 @@ it("a signed-in change from another site is refused", async () => {
     { origin: "https://evil.example" },
   );
   assert.equal(response.statusCode, 403);
+});
+
+// ---- Crews on the field app ----
+
+/** Field-app sign in from its own address, apart from the console tests. */
+async function fieldSignIn(email, password = PASSWORD) {
+  return app.inject({
+    method: "POST",
+    url: "/v1/field/session",
+    payload: { email, password },
+    remoteAddress: "10.0.0.7",
+  });
+}
+
+async function crewSetup() {
+  const units = {
+    a: await createUnit(db, orgA, `Unit A-${randomUUID().slice(0, 6)}`),
+    b: await createUnit(db, orgA, `Unit B-${randomUUID().slice(0, 6)}`),
+    other: await createUnit(db, orgB, `Unit X-${randomUUID().slice(0, 6)}`),
+  };
+  const email = `crew-${randomUUID()}@example.test`;
+  await createUser(db, {
+    organisationId: orgA,
+    email,
+    name: "Thandi Crew",
+    role: "crew",
+    password: PASSWORD,
+  });
+  const signedIn = await fieldSignIn(email);
+  assert.equal(signedIn.statusCode, 200, signedIn.body);
+  const token = signedIn.json().token;
+  assert.match(token, /^rcs_/);
+  return { units, email, token };
+}
+
+it("crew sign in on the field app only; others use the console", async () => {
+  const { email } = await crewSetup();
+  const consoleTry = await app.inject({
+    method: "POST",
+    url: "/v1/session",
+    payload: { email, password: PASSWORD },
+    remoteAddress: "10.0.0.7",
+  });
+  assert.equal(consoleTry.statusCode, 403);
+  assert.equal(consoleTry.headers["set-cookie"], undefined);
+  const operatorTry = await fieldSignIn(emails.operator);
+  assert.equal(operatorTry.statusCode, 403);
+  assert.equal((await fieldSignIn(email, "wrong")).statusCode, 401);
+});
+
+it("a crew member starts a shift on one of their organisation's units", async () => {
+  const { units, token } = await crewSetup();
+  const id = await openIncident();
+  assert.equal(
+    (await call(token, "GET", "/v1/incidents")).statusCode,
+    403,
+    "nothing but shift set-up before a shift starts",
+  );
+  const listed = (await call(token, "GET", "/v1/units")).json().units;
+  assert.ok(listed.some((unit) => unit.unitId === units.a));
+  assert.ok(!listed.some((unit) => unit.unitId === units.other));
+  const other = await call(token, "PUT", "/v1/field/shift", {
+    unitId: units.other,
+  });
+  assert.equal(other.statusCode, 422);
+  const started = await call(token, "PUT", "/v1/field/shift", {
+    unitId: units.a,
+  });
+  assert.equal(started.statusCode, 200, started.body);
+  assert.equal(started.json().user.shift.unitId, units.a);
+  const session = (await call(token, "GET", "/v1/session")).json().user;
+  assert.equal(session.shift.unitId, units.a);
+  // The unit is not on this incident yet: the crew cannot see it.
+  assert.equal(
+    (await call(token, "GET", `/v1/incidents/${id}/events`)).statusCode,
+    404,
+  );
+});
+
+it("operators add registered units to an incident, once each", async () => {
+  const { units } = await crewSetup();
+  const id = await openIncident();
+  const join = (unitId, name = "Whatever") =>
+    call(tokens.operator, "POST", `/v1/incidents/${id}/events`, {
+      type: "unit.joined",
+      payload: { unitId, name },
+    });
+  assert.equal((await join("unt_missing")).statusCode, 422);
+  assert.equal((await join(units.other)).statusCode, 422);
+  const joined = await join(units.a);
+  assert.equal(joined.statusCode, 201, joined.body);
+  assert.match(joined.json().event.payload.name, /^Unit A-/);
+  assert.equal((await join(units.a)).statusCode, 422);
+});
+
+it("crew act only for their own unit, on incidents it has joined", async () => {
+  const { units, token } = await crewSetup();
+  await call(token, "PUT", "/v1/field/shift", { unitId: units.a });
+  const id = await openIncident();
+  const hidden = await openIncident();
+  const post = (credential, incident, body) =>
+    call(credential, "POST", `/v1/incidents/${incident}/events`, body);
+  for (const unitId of [units.a, units.b])
+    await post(tokens.operator, id, {
+      type: "unit.joined",
+      payload: { unitId, name: "x" },
+    });
+  const incidents = (await call(token, "GET", "/v1/incidents")).json()
+    .incidents;
+  assert.ok(incidents.some((incident) => incident.incidentId === id));
+  assert.ok(!incidents.some((incident) => incident.incidentId === hidden));
+
+  const own = await post(token, id, {
+    type: "unit.device_report",
+    payload: { ...report(1), deviceId: "phone-1", unitId: units.a },
+  });
+  assert.equal(own.statusCode, 201, own.body);
+  assert.equal(own.json().event.actor.kind, "crew");
+  assert.equal(own.json().event.actor.name, "Thandi Crew");
+  assert.equal(own.json().event.actor.unitId, units.a);
+  assert.equal(own.json().event.source, "field-app");
+  const asOther = await post(token, id, {
+    type: "unit.device_report",
+    payload: { ...report(1), deviceId: "phone-1", unitId: units.b },
+  });
+  assert.equal(asOther.statusCode, 403);
+  const elsewhere = await post(token, hidden, {
+    type: "unit.device_report",
+    payload: { ...report(1), deviceId: "phone-1", unitId: units.a },
+  });
+  assert.equal(elsewhere.statusCode, 404);
+
+  const order = (unitId) => ({
+    type: "order.issued",
+    payload: {
+      orderId: randomUUID(),
+      unitId,
+      objective: { name: "Rivonia Rd", coordinates: [28.05, -26.1] },
+    },
+  });
+  assert.equal((await post(token, id, order(units.a))).statusCode, 403);
+  const forB = order(units.b);
+  await post(tokens.operator, id, forB);
+  const forA = order(units.a);
+  await post(tokens.operator, id, forA);
+  const ack = (orderId) =>
+    post(token, id, { type: "order.acknowledged", payload: { orderId } });
+  assert.equal((await ack(forB.payload.orderId)).statusCode, 403);
+  assert.equal((await ack(forA.payload.orderId)).statusCode, 201);
+
+  const sighting = await post(token, id, {
+    type: "sighting.reported",
+    payload: {
+      sightingId: randomUUID(),
+      reporter: { kind: "unit", unitId: units.a },
+      observedAt: new Date(Date.now() - 2000).toISOString(),
+      approximateLocation: [28.05, -26.1],
+      uncertaintyMetres: 50,
+      description: "White SUV heading north",
+    },
+  });
+  assert.equal(sighting.statusCode, 201, sighting.body);
+});
+
+it("signing out of the field app ends the shift and the session", async () => {
+  const { units, token } = await crewSetup();
+  const { shiftId } = (
+    await call(token, "PUT", "/v1/field/shift", { unitId: units.a })
+  ).json().user.shift;
+  assert.equal((await call(token, "DELETE", "/v1/session")).statusCode, 204);
+  assert.equal((await call(token, "GET", "/v1/session")).statusCode, 401);
+  const { rows } = await db.query(
+    "SELECT ended_at FROM unit_shifts WHERE id = $1",
+    [shiftId],
+  );
+  assert.ok(rows[0].ended_at, "the shift has an end time");
 });
 
 it("repeated failed sign-ins are slowed down", async () => {

@@ -2,6 +2,7 @@
 // "now"; replay and after-action review project at an earlier time.
 import type { Coordinates } from "../model";
 import {
+  actorLabel,
   knownAt,
   type DeviceReport,
   type IncidentEvent,
@@ -69,8 +70,7 @@ export type IncidentView = {
 const seconds = (from: IsoTime, to: IsoTime) =>
   (Date.parse(to) - Date.parse(from)) / 1000;
 
-const describeActor = (event: IncidentEvent) =>
-  event.actor.kind === "operator" ? event.actor.name : event.actor.id;
+const describeActor = (event: IncidentEvent) => actorLabel(event.actor);
 
 /** Device reports in device-time order; a late arrival is placed where it belongs. */
 const byDeviceTime = (a: DeviceReport, b: DeviceReport) =>

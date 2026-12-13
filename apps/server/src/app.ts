@@ -5,8 +5,10 @@ import type { IncidentEvent } from "@recovery-console/core/incident/events";
 import { projectIncident } from "@recovery-console/core/incident/projection";
 import {
   appendEventRequest,
+  CONSOLE_ROLES,
   openIncidentRequest,
   signInRequest,
+  startShiftRequest,
   type SessionUser,
 } from "@recovery-console/core/incident/schemas";
 import { authenticate, type Caller } from "./auth";
@@ -15,9 +17,11 @@ import {
   checkCredentials,
   endSession,
   SESSION_HOURS,
+  SESSION_TOKEN_PREFIX,
   sessionUser,
   startSession,
 } from "./users";
+import { endShift, listUnits, startShift, UnknownUnitError } from "./units";
 import type { Database } from "./db";
 import {
   EventStore,
@@ -29,8 +33,10 @@ import {
 declare module "fastify" {
   interface FastifyRequest {
     caller: Caller;
-    /** Set when a person is signed in (cookie session), not for machine tokens. */
+    /** Set when a person is signed in (cookie or field-app session). */
     user: SessionUser | null;
+    /** The field app's bearer session token, when it signed in with one. */
+    fieldSession: string | null;
   }
 }
 
@@ -107,14 +113,73 @@ export async function buildApp(db: Database) {
 
   app.decorateRequest("caller", null as unknown as Caller);
   app.decorateRequest("user", null);
+  app.decorateRequest("fieldSession", null);
   const limiter = new SignInLimiter();
 
-  // Machines authenticate with an access token; people with a session cookie.
+  // The field app's browser preview is another origin. It may call the API
+  // with a bearer token; credentials (cookies) are never allowed cross-origin.
+  app.addHook("onRequest", async (request, reply) => {
+    const origin = request.headers.origin;
+    if (!origin || !config.fieldAppOrigins.includes(origin)) return;
+    reply.header("access-control-allow-origin", origin);
+    reply.header("vary", "Origin");
+    if (request.method === "OPTIONS") {
+      reply.header(
+        "access-control-allow-methods",
+        "GET, POST, PUT, DELETE, OPTIONS",
+      );
+      reply.header(
+        "access-control-allow-headers",
+        "authorization, content-type",
+      );
+      reply.header("access-control-max-age", "600");
+      return reply.code(204).send();
+    }
+  });
+
+  // Field-app routes a crew member may use before starting a shift.
+  const WITHOUT_SHIFT = new Set([
+    "GET /v1/session",
+    "DELETE /v1/session",
+    "GET /v1/units",
+    "PUT /v1/field/shift",
+    "DELETE /v1/field/shift",
+  ]);
+
+  // Machines authenticate with an access token; console users with a session
+  // cookie; field-app crews with a bearer session token.
   app.addHook("onRequest", async (request) => {
     const path = request.url.split("?")[0];
     if (path === "/health") return;
-    if (path === "/v1/session" && request.method === "POST") return;
+    if (
+      request.method === "POST" &&
+      (path === "/v1/session" || path === "/v1/field/session")
+    )
+      return;
     const token = bearer(request);
+    if (token?.startsWith(SESSION_TOKEN_PREFIX)) {
+      const user = await sessionUser(db, token);
+      if (!user || user.role !== "crew")
+        throw new UnauthorizedError("Please sign in");
+      request.user = user;
+      request.fieldSession = token;
+      if (user.shift)
+        request.caller = {
+          organisationId: user.organisationId,
+          actor: {
+            kind: "crew",
+            id: user.userId,
+            name: user.name,
+            unitId: user.shift.unitId,
+            unitName: user.shift.unitName,
+          },
+          source: "field-app",
+          role: user.role,
+        };
+      else if (!WITHOUT_SHIFT.has(`${request.method} ${path}`))
+        throw new ForbiddenError("Start a shift on a unit first");
+      return;
+    }
     if (token) {
       const caller = await authenticate(db, token);
       if (!caller)
@@ -124,7 +189,8 @@ export async function buildApp(db: Database) {
     }
     const session = cookie(request, SESSION_COOKIE);
     const user = session ? await sessionUser(db, session) : null;
-    if (!user) throw new UnauthorizedError("Please sign in");
+    if (!user || !CONSOLE_ROLES.includes(user.role))
+      throw new UnauthorizedError("Please sign in");
     if (request.method !== "GET" || request.headers.upgrade)
       if (!fromOwnPage(request))
         throw new ForbiddenError("Request did not come from the console");
@@ -154,6 +220,10 @@ export async function buildApp(db: Database) {
       return reply
         .code(403)
         .send({ error: "forbidden", message: error.message });
+    if (error instanceof UnknownUnitError)
+      return reply
+        .code(422)
+        .send({ error: "unknown_unit", message: error.message });
     if (error instanceof NotFoundError)
       return reply
         .code(404)
@@ -180,9 +250,59 @@ export async function buildApp(db: Database) {
       limiter.fail(...keys);
       throw new UnauthorizedError("Email or password is incorrect");
     }
+    if (!CONSOLE_ROLES.includes(user.role))
+      throw new ForbiddenError("Crew accounts sign in on the field app");
     const token = await startSession(db, user.userId);
     reply.header("set-cookie", sessionCookie(token, SESSION_HOURS * 3600));
     return { user };
+  });
+
+  // Field-app sign in: email and password → a bearer session token, which the
+  // app keeps in the phone's secure storage. Crew accounts only.
+  app.post("/v1/field/session", async (request) => {
+    const { email, password } = signInRequest.parse(request.body);
+    const keys = [`ip:${request.ip}`, `email:${email}`];
+    limiter.check(...keys);
+    const user = await checkCredentials(db, email, password);
+    if (!user) {
+      limiter.fail(...keys);
+      throw new UnauthorizedError("Email or password is incorrect");
+    }
+    if (user.role !== "crew")
+      throw new ForbiddenError(
+        "Only crew accounts sign in on the field app; use the console",
+      );
+    const token = await startSession(db, user.userId);
+    return { token, user: { ...user, shift: null } };
+  });
+
+  // The organisation's registered units, to start a shift on or add to an
+  // incident.
+  app.get("/v1/units", async (request) => {
+    const organisationId =
+      request.user?.organisationId ?? request.caller.organisationId;
+    return { units: await listUnits(db, organisationId) };
+  });
+
+  // Start (or switch) the crew member's shift on a unit.
+  app.put("/v1/field/shift", async (request) => {
+    if (!request.fieldSession || !request.user)
+      throw new ForbiddenError("Only crew on the field app start shifts");
+    const { unitId } = startShiftRequest.parse(request.body);
+    const shift = await startShift(
+      db,
+      request.fieldSession,
+      request.user,
+      unitId,
+    );
+    return { user: { ...request.user, shift } };
+  });
+
+  app.delete("/v1/field/shift", async (request, reply) => {
+    if (!request.fieldSession)
+      throw new ForbiddenError("Only crew on the field app end shifts");
+    await endShift(db, request.fieldSession);
+    return reply.code(204).send();
   });
 
   // Who is signed in; 401 when nobody is.
@@ -193,6 +313,10 @@ export async function buildApp(db: Database) {
 
   // Sign out: ends the session on the server and clears the cookie.
   app.delete("/v1/session", async (request, reply) => {
+    if (request.fieldSession) {
+      await endSession(db, request.fieldSession);
+      return reply.code(204).send();
+    }
     const session = cookie(request, SESSION_COOKIE);
     if (session) await endSession(db, session);
     reply.header("set-cookie", sessionCookie("", 0));

@@ -1,4 +1,5 @@
-// Create a person who can sign in to the console.
+// Create a person who can sign in: operators, supervisors and admins on the
+// console; crew on the field app.
 //
 //   npm run user:create -- --email you@example.com --name "Your Name" --role admin
 //
@@ -29,7 +30,7 @@ function fail(message: string): never {
 
 if (!values.email || !values.name)
   fail(
-    'Usage: npm run user:create -- --email you@example.com --name "Your Name" [--role operator|supervisor|admin] [--org demo]',
+    'Usage: npm run user:create -- --email you@example.com --name "Your Name" [--role operator|supervisor|admin|crew] [--org demo]',
   );
 if (!ROLES.includes(values.role as Role))
   fail(`--role must be one of: ${ROLES.join(", ")}`);
@@ -90,7 +91,11 @@ try {
     password,
   });
   console.log(
-    `Created ${values.role} ${values.name} <${values.email.toLowerCase()}> in ${org.rows[0].name}. Sign in at http://localhost:5173/live`,
+    `Created ${values.role} ${values.name} <${values.email.toLowerCase()}> in ${org.rows[0].name}. ${
+      values.role === "crew"
+        ? "Sign in on the field app."
+        : "Sign in at http://localhost:5173/live"
+    }`,
   );
 } catch (error) {
   if (error instanceof WeakPasswordError) fail(error.message);

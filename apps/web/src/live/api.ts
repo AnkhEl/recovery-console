@@ -4,6 +4,7 @@
 import type { IncidentEvent } from "@recovery-console/core/incident/events";
 import type {
   AppendEventRequest,
+  RegisteredUnit,
   SessionUser,
 } from "@recovery-console/core/incident/schemas";
 
@@ -73,6 +74,13 @@ export class IncidentApi {
   listIncidents() {
     return this.request<{ incidents: IncidentSummary[] }>("/v1/incidents").then(
       (body) => body.incidents,
+    );
+  }
+
+  /** The organisation's registered units. */
+  listUnits() {
+    return this.request<{ units: RegisteredUnit[] }>("/v1/units").then(
+      (body) => body.units,
     );
   }
 
