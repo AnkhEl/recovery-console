@@ -181,6 +181,9 @@ harness that measures how often the plan would have contained the vehicle.
 
 ## Phased roadmap
 
+The next phase, and how we prove clients recover more vehicles with the
+product, is planned in detail in [plan-guided-response.md](plan-guided-response.md).
+
 - **Phase 0, reframe and restructure:**
   - Update `AGENTS.md` and the README to the product framing. Lift the ban on dispatch
     messaging; keep the honesty rules.
