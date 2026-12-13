@@ -22,7 +22,6 @@ import {
   ApiError,
   currentUser,
   IncidentApi,
-  signIn,
   signOut,
   type IncidentSummary,
 } from "./api";
@@ -34,6 +33,7 @@ import type {
   InterceptionPlan,
   UnitRecommendation,
 } from "@recovery-console/core/interception/plan";
+import { BrandMark, SignInScreen } from "./SignIn";
 import "./live.css";
 
 /** Wall-clock time in the operator's time zone, to the second. */
@@ -91,6 +91,24 @@ export function LiveConsole() {
     setUser(null);
   };
 
+  if (user === undefined)
+    return (
+      <div className="signin-checking" aria-busy="true">
+        <BrandMark size={48} />
+        <span>Checking sign-in…</span>
+      </div>
+    );
+  if (user === null)
+    return (
+      <SignInScreen
+        initialError={checkError}
+        onSignedIn={(signedIn) => {
+          setCheckError("");
+          setUser(signedIn);
+        }}
+      />
+    );
+
   return (
     <div className="live-shell">
       <header className="live-topbar">
@@ -109,17 +127,7 @@ export function LiveConsole() {
           )}
         </nav>
       </header>
-      {user === undefined ? (
-        <p className="live-card">Checking sign-in…</p>
-      ) : user === null ? (
-        <SignInForm
-          initialError={checkError}
-          onSignedIn={(signedIn) => {
-            setCheckError("");
-            setUser(signedIn);
-          }}
-        />
-      ) : incidentId ? (
+      {incidentId ? (
         <IncidentScreen
           api={api}
           user={user}
@@ -130,70 +138,6 @@ export function LiveConsole() {
         <IncidentList api={api} onChoose={choose} />
       )}
     </div>
-  );
-}
-
-function SignInForm({
-  initialError,
-  onSignedIn,
-}: {
-  initialError: string;
-  onSignedIn: (user: SessionUser) => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState(initialError);
-  const [busy, setBusy] = useState(false);
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      onSignedIn(await signIn(email.trim(), password));
-    } catch (caught) {
-      setError(
-        caught instanceof ApiError
-          ? caught.message
-          : "The incident server could not be reached.",
-      );
-    } finally {
-      setBusy(false);
-      setPassword("");
-    }
-  };
-  return (
-    <form className="live-card live-token" onSubmit={submit}>
-      <h2>Sign in</h2>
-      <label>
-        Email
-        <input
-          type="email"
-          autoComplete="username"
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          required
-        />
-      </label>
-      <label>
-        Password
-        <input
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-          required
-        />
-      </label>
-      <button type="submit" disabled={busy || !email.trim() || !password}>
-        {busy ? "Signing in…" : "Sign in"}
-      </button>
-      {error && <p role="alert">{error}</p>}
-      <p className="live-note">
-        No account yet? An administrator creates one with{" "}
-        <code>npm run user:create</code>. You stay signed in for one shift (12
-        hours) on this browser.
-      </p>
-    </form>
   );
 }
 

@@ -26,6 +26,7 @@ import type {
 } from "@recovery-console/core/incident/schemas";
 import type { Coordinates } from "@recovery-console/core/model";
 import { ApiError, FieldApi, type IncidentSummary } from "./api";
+import { SignInScreen } from "./SignIn";
 import {
   deviceReport,
   directionsUrl,
@@ -94,7 +95,7 @@ function Root() {
     );
   if (!session)
     return (
-      <SignIn
+      <SignInScreen
         notice={notice}
         onSignedIn={(signedIn) => {
           setNotice("");
@@ -136,73 +137,6 @@ function Root() {
 }
 
 type Guard = <T>(work: () => Promise<T>) => Promise<T>;
-
-function SignIn({
-  notice,
-  onSignedIn,
-}: {
-  notice: string;
-  onSignedIn: (session: Session) => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      onSignedIn(await FieldApi.signIn(email, password));
-    } catch (caught) {
-      setError(message(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <ScrollView contentContainerStyle={styles.page}>
-      <Text style={styles.title}>Recovery Field</Text>
-      <Text style={styles.muted}>Sign in with your crew account.</Text>
-      {notice ? <Text style={styles.warning}>{notice}</Text> : null}
-      <Text style={styles.label} nativeID="email-label">
-        Email
-      </Text>
-      <TextInput
-        style={styles.input}
-        accessibilityLabel="Email"
-        aria-labelledby="email-label"
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        value={email}
-        onChangeText={setEmail}
-      />
-      <Text style={styles.label} nativeID="password-label">
-        Password
-      </Text>
-      <TextInput
-        style={styles.input}
-        accessibilityLabel="Password"
-        aria-labelledby="password-label"
-        secureTextEntry
-        autoComplete="current-password"
-        value={password}
-        onChangeText={setPassword}
-        onSubmitEditing={submit}
-      />
-      {error ? (
-        <Text style={styles.error} accessibilityRole="alert">
-          {error}
-        </Text>
-      ) : null}
-      <Button
-        label={busy ? "Signing in…" : "Sign in"}
-        onPress={submit}
-        disabled={busy || !email || !password}
-      />
-    </ScrollView>
-  );
-}
 
 function ChooseUnit({
   session,
