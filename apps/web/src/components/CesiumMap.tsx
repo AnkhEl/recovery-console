@@ -79,13 +79,27 @@ export function CesiumMap({
     [message, setMessage] = useState("");
   const latestSnapshot = useRef(snapshot);
   latestSnapshot.current = snapshot;
+  const preRender = useRef(() =>
+    layers.markers.updateHeadings(latestSnapshot.current),
+  );
   const pickHandlers = useRef<MapPickHandlers>({ onSelectUnit, onFollow });
   pickHandlers.current = { onSelectUnit, onFollow };
 
   const { viewerRef, ready } = useMapViewer({
     host,
     markers: layers.markers,
-    latestSnapshot,
+    initialFocus: () => [
+      latestSnapshot.current.lastConfirmedReport.coordinates,
+      ...latestSnapshot.current.units.flatMap((unit) => {
+        const coordinates = validUnitPosition(unit);
+        return coordinates ? [coordinates] : [];
+      }),
+    ],
+    credits: [
+      'Road graph © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · traffic and movement simulated',
+      'Mapped building footprints © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · incomplete coverage',
+    ],
+    onPreRender: preRender,
     pickHandlers,
     onUnavailable: () => {
       setMapStatus("failed");

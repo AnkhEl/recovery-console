@@ -1,0 +1,636 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
+import type { Coordinates } from "@recovery-console/core/model";
+import type {
+  IncidentEvent,
+  IsoTime,
+} from "@recovery-console/core/incident/events";
+import type { IncidentView } from "@recovery-console/core/incident/projection";
+import { ApiError, IncidentApi, type IncidentSummary } from "./api";
+import { LiveMap, UNIT_REPORT_STALE_SECONDS } from "./LiveMap";
+import { useLiveIncident, type StreamStatus } from "./useLiveIncident";
+import "./live.css";
+
+const TOKEN_KEY = "recovery-console.token";
+
+/** Wall-clock time in the operator's time zone, to the second. */
+const clock = (time: IsoTime) =>
+  new Date(time).toLocaleTimeString([], { hour12: false });
+
+const errorMessage = (error: unknown) =>
+  error instanceof ApiError
+    ? error.status === 401
+      ? "That access token was not accepted."
+      : error.message
+    : "The incident server could not be reached.";
+
+export function LiveConsole() {
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
+  const api = useMemo(() => (token ? new IncidentApi(token) : null), [token]);
+  const [incidentId, setIncidentId] = useState(() =>
+    new URLSearchParams(window.location.search).get("incident"),
+  );
+
+  const choose = (id: string | null) => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("incident", id);
+    else url.searchParams.delete("incident");
+    window.history.pushState(null, "", url);
+    setIncidentId(id);
+  };
+  useEffect(() => {
+    const onPop = () =>
+      setIncidentId(
+        new URLSearchParams(window.location.search).get("incident"),
+      );
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const signOut = () => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    setToken(null);
+  };
+
+  return (
+    <div className="live-shell">
+      <header className="live-topbar">
+        <h1>Recovery Console · Live incidents</h1>
+        <nav aria-label="Console">
+          <a href="/">Training simulator</a>
+          {api && (
+            <button type="button" onClick={signOut}>
+              Sign out
+            </button>
+          )}
+        </nav>
+      </header>
+      {!api ? (
+        <TokenForm
+          onAccept={(value) => {
+            sessionStorage.setItem(TOKEN_KEY, value);
+            setToken(value);
+          }}
+        />
+      ) : incidentId ? (
+        <IncidentScreen
+          api={api}
+          incidentId={incidentId}
+          onBack={() => choose(null)}
+        />
+      ) : (
+        <IncidentList api={api} onChoose={choose} />
+      )}
+    </div>
+  );
+}
+
+function TokenForm({ onAccept }: { onAccept: (token: string) => void }) {
+  const [value, setValue] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await new IncidentApi(value.trim()).listIncidents();
+      onAccept(value.trim());
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="live-card live-token" onSubmit={submit}>
+      <h2>Sign in</h2>
+      <p>
+        Operator sign-in is not built yet. Paste an operator access token; the
+        development seed (<code>npm run seed -w @recovery-console/server</code>)
+        prints one. It is kept for this browser tab only.
+      </p>
+      <label>
+        Access token
+        <input
+          type="password"
+          autoComplete="off"
+          value={value}
+          onChange={(event) => setValue(event.target.value)}
+          required
+        />
+      </label>
+      <button type="submit" disabled={busy || !value.trim()}>
+        {busy ? "Checking…" : "Continue"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </form>
+  );
+}
+
+function IncidentList({
+  api,
+  onChoose,
+}: {
+  api: IncidentApi;
+  onChoose: (incidentId: string) => void;
+}) {
+  const [incidents, setIncidents] = useState<IncidentSummary[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    const load = () =>
+      api.listIncidents().then(
+        (list) => {
+          if (!active) return;
+          setIncidents(list);
+          setError("");
+        },
+        (caught) => active && setError(errorMessage(caught)),
+      );
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [api]);
+  return (
+    <section
+      className="live-card live-list"
+      aria-labelledby="incidents-heading"
+    >
+      <h2 id="incidents-heading">Incidents</h2>
+      {error && <p role="alert">{error}</p>}
+      {incidents === null && !error && <p>Loading…</p>}
+      {incidents?.length === 0 && (
+        <p>
+          No incidents yet. Start the simulator feed to open a simulated one:{" "}
+          <code>npm run feed:simulator -- --token &lt;simulator token&gt;</code>
+        </p>
+      )}
+      <ul>
+        {incidents?.map((incident) => (
+          <li key={incident.incidentId}>
+            <button type="button" onClick={() => onChoose(incident.incidentId)}>
+              <strong>{incident.title}</strong>
+              <span>
+                {incident.status === "open" ? "Open" : "Closed"} · opened{" "}
+                {new Date(incident.openedAt).toLocaleString([], {
+                  hour12: false,
+                })}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const STREAM_LABEL: Record<StreamStatus, string> = {
+  connecting: "Connecting…",
+  live: "Live",
+  reconnecting: "Reconnecting… (showing what was received)",
+  error: "Stream stopped",
+};
+
+function IncidentScreen({
+  api,
+  incidentId,
+  onBack,
+}: {
+  api: IncidentApi;
+  incidentId: string;
+  onBack: () => void;
+}) {
+  const { view, status, error, simulated } = useLiveIncident(api, incidentId);
+  const [selectedUnit, setSelectedUnit] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [objective, setObjective] = useState<Coordinates | null>(null);
+  const onPick = useCallback((coordinates: Coordinates) => {
+    setObjective(coordinates);
+    setPicking(false);
+  }, []);
+
+  return (
+    <main className="live-incident">
+      <div className="live-incident-head">
+        <button type="button" onClick={onBack}>
+          ← Incidents
+        </button>
+        <h2>{view?.title ?? "Loading incident…"}</h2>
+        {simulated && <span className="live-badge simulated">SIMULATED</span>}
+        {view?.status === "closed" && (
+          <span className="live-badge">CLOSED</span>
+        )}
+        <span className={`live-stream ${status}`} role="status">
+          {STREAM_LABEL[status]}
+          {error &&
+            ` · ${error === "not_found" ? "incident not found" : error}`}
+        </span>
+      </div>
+      <LiveMap
+        view={view}
+        simulated={simulated}
+        selectedUnit={selectedUnit}
+        onSelectUnit={setSelectedUnit}
+        picking={picking}
+        onPick={onPick}
+      />
+      <aside className="live-panel" aria-label="Incident details">
+        {view && (
+          <>
+            <VehicleSection view={view} />
+            <UnitsSection
+              api={api}
+              view={view}
+              selectedUnit={selectedUnit}
+              onSelectUnit={setSelectedUnit}
+            />
+            {view.status === "open" && (
+              <OrderForm
+                api={api}
+                view={view}
+                selectedUnit={selectedUnit}
+                onSelectUnit={setSelectedUnit}
+                objective={objective}
+                picking={picking}
+                onPickRequest={() => setPicking((current) => !current)}
+                onIssued={() => setObjective(null)}
+              />
+            )}
+            <SightingsSection view={view} />
+            <ActivitySection view={view} />
+            {view.status === "open" && (
+              <IncidentActions api={api} view={view} />
+            )}
+          </>
+        )}
+      </aside>
+    </main>
+  );
+}
+
+function VehicleSection({ view }: { view: IncidentView }) {
+  const report = view.lastConfirmedReport;
+  const source = [...view.events]
+    .reverse()
+    .find((event) => event.type === "vehicle.device_report")?.source;
+  return (
+    <section aria-labelledby="vehicle-heading">
+      <h3 id="vehicle-heading">Vehicle · {view.vehicleLabel}</h3>
+      {!report ? (
+        <p>Awaiting the first confirmed device report.</p>
+      ) : (
+        <>
+          <p className={`live-connectivity ${view.connectivity}`}>
+            {view.connectivity === "signal_lost"
+              ? `Signal lost. The marker shows the last confirmed report, ${view.reportAgeSeconds}s old; the vehicle has moved since.`
+              : `Reporting · last confirmed report ${view.reportAgeSeconds}s old`}
+          </p>
+          <dl className="live-facts">
+            <dt>Device time</dt>
+            <dd>{clock(report.deviceTimestamp)}</dd>
+            <dt>Received</dt>
+            <dd>{clock(report.serverReceiptTimestamp)}</dd>
+            <dt>Speed</dt>
+            <dd>
+              {report.speedKmh === null
+                ? "not reported"
+                : `${Math.round(report.speedKmh)} km/h`}
+            </dd>
+            <dt>Heading</dt>
+            <dd>
+              {report.headingDegrees === null
+                ? "not reported"
+                : `${Math.round(report.headingDegrees)}°`}
+            </dd>
+            <dt>Accuracy</dt>
+            <dd>±{report.accuracyMetres} m</dd>
+            <dt>Source</dt>
+            <dd>
+              {source ?? "unknown"} · {report.deviceId}
+            </dd>
+          </dl>
+        </>
+      )}
+    </section>
+  );
+}
+
+function UnitsSection({
+  api,
+  view,
+  selectedUnit,
+  onSelectUnit,
+}: {
+  api: IncidentApi;
+  view: IncidentView;
+  selectedUnit: string | null;
+  onSelectUnit: (unitId: string) => void;
+}) {
+  const [error, setError] = useState("");
+  const cancel = async (orderId: string) => {
+    setError("");
+    try {
+      await api.append(view.incidentId, {
+        type: "order.cancelled",
+        payload: { orderId, reason: "Cancelled by operator" },
+      });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    }
+  };
+  return (
+    <section aria-labelledby="units-heading">
+      <h3 id="units-heading">Units</h3>
+      {view.units.length === 0 && <p>No units have joined.</p>}
+      <ul className="live-units">
+        {view.units.map((unit) => {
+          const order = unit.activeOrder;
+          const stale =
+            unit.reportAgeSeconds !== null &&
+            unit.reportAgeSeconds > UNIT_REPORT_STALE_SECONDS;
+          return (
+            <li key={unit.unitId} aria-current={selectedUnit === unit.unitId}>
+              <button type="button" onClick={() => onSelectUnit(unit.unitId)}>
+                <strong>{unit.name}</strong>
+                <span className={stale ? "stale" : undefined}>
+                  {unit.reportAgeSeconds === null
+                    ? "no position reported"
+                    : `position ${unit.reportAgeSeconds}s old`}
+                </span>
+              </button>
+              {order && (
+                <p>
+                  → {order.objective.name} ·{" "}
+                  {order.status === "acknowledged"
+                    ? "acknowledged"
+                    : "awaiting acknowledgement"}
+                  {view.status === "open" && (
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => cancel(order.orderId)}
+                      aria-label={`Cancel order for ${unit.name}`}
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}
+
+function OrderForm({
+  api,
+  view,
+  selectedUnit,
+  onSelectUnit,
+  objective,
+  picking,
+  onPickRequest,
+  onIssued,
+}: {
+  api: IncidentApi;
+  view: IncidentView;
+  selectedUnit: string | null;
+  onSelectUnit: (unitId: string) => void;
+  objective: Coordinates | null;
+  picking: boolean;
+  onPickRequest: () => void;
+  onIssued: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedUnit || !objective) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api.append(view.incidentId, {
+        type: "order.issued",
+        payload: {
+          orderId: crypto.randomUUID(),
+          unitId: selectedUnit,
+          objective: {
+            name: name.trim(),
+            coordinates: [objective[0], objective[1]],
+          },
+        },
+      });
+      setName("");
+      onIssued();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="order-heading">
+      <h3 id="order-heading">Position a unit</h3>
+      <form className="live-form" onSubmit={submit}>
+        <label>
+          Unit
+          <select
+            value={selectedUnit ?? ""}
+            onChange={(event) => onSelectUnit(event.target.value)}
+            required
+          >
+            <option value="" disabled>
+              Choose a unit
+            </option>
+            {view.units.map((unit) => (
+              <option key={unit.unitId} value={unit.unitId}>
+                {unit.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Objective name
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="e.g. Rivonia Rd × 5th St"
+            required
+          />
+        </label>
+        <div className="live-pick">
+          <button type="button" aria-pressed={picking} onClick={onPickRequest}>
+            {picking ? "Cancel choosing" : "Choose on map"}
+          </button>
+          <span>
+            {objective
+              ? `${objective[1].toFixed(5)}, ${objective[0].toFixed(5)}`
+              : "No location chosen"}
+          </span>
+        </div>
+        <button
+          type="submit"
+          disabled={busy || !selectedUnit || !objective || !name.trim()}
+        >
+          Issue order
+        </button>
+        <p className="live-note">
+          An order asks a unit to take up a position. Crews decide how to get
+          there safely; orders must not be used to direct a pursuit.
+        </p>
+        {error && <p role="alert">{error}</p>}
+      </form>
+    </section>
+  );
+}
+
+function SightingsSection({ view }: { view: IncidentView }) {
+  return (
+    <section aria-labelledby="sightings-heading">
+      <h3 id="sightings-heading">Sightings ({view.sightings.length})</h3>
+      <p className="live-note">
+        Approximate reports from people; they never move the vehicle marker.
+      </p>
+      <ul className="live-sightings">
+        {[...view.sightings].reverse().map((sighting) => (
+          <li key={sighting.sightingId}>
+            <strong>{sighting.description}</strong>
+            <span>
+              {sighting.reporter} · seen {clock(sighting.observedAt)} · received{" "}
+              {clock(sighting.receivedAt)} · ±{sighting.uncertaintyMetres} m
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const describe = (event: IncidentEvent, view: IncidentView) => {
+  const unitName = (unitId: string) =>
+    view.units.find((unit) => unit.unitId === unitId)?.name ?? unitId;
+  switch (event.type) {
+    case "incident.opened":
+      return `Incident opened: ${event.payload.title}`;
+    case "incident.closed":
+      return `Incident closed: ${event.payload.reason}`;
+    case "vehicle.device_report":
+      return null;
+    case "unit.device_report":
+      return null;
+    case "unit.joined":
+      return `${event.payload.name} joined`;
+    case "order.issued":
+      return `Order: ${unitName(event.payload.unitId)} → ${event.payload.objective.name}`;
+    case "order.acknowledged":
+      return `Order acknowledged`;
+    case "order.cancelled":
+      return `Order cancelled: ${event.payload.reason}`;
+    case "sighting.reported":
+      return `Sighting: ${event.payload.description}`;
+    case "note.added":
+      return `Note: ${event.payload.text}`;
+  }
+};
+
+function ActivitySection({ view }: { view: IncidentView }) {
+  const entries = view.events
+    .map((event) => ({ event, text: describe(event, view) }))
+    .filter((entry) => entry.text !== null)
+    .slice(-40)
+    .reverse();
+  return (
+    <section aria-labelledby="activity-heading">
+      <h3 id="activity-heading">Activity</h3>
+      <ol className="live-activity">
+        {entries.map(({ event, text }) => (
+          <li key={event.eventId}>
+            <time dateTime={event.recordedAt}>{clock(event.recordedAt)}</time>
+            <span>{text}</span>
+            <small>
+              {event.actor.kind === "operator"
+                ? event.actor.name
+                : event.actor.id}
+            </small>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function IncidentActions({
+  api,
+  view,
+}: {
+  api: IncidentApi;
+  view: IncidentView;
+}) {
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const append = async (request: Parameters<IncidentApi["append"]>[1]) => {
+    setError("");
+    try {
+      await api.append(view.incidentId, request);
+      return true;
+    } catch (caught) {
+      setError(errorMessage(caught));
+      return false;
+    }
+  };
+  return (
+    <section aria-labelledby="actions-heading">
+      <h3 id="actions-heading">Log</h3>
+      <form
+        className="live-form"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (
+            await append({ type: "note.added", payload: { text: note.trim() } })
+          )
+            setNote("");
+        }}
+      >
+        <label>
+          Add a note
+          <input
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            required
+          />
+        </label>
+        <button type="submit" disabled={!note.trim()}>
+          Add note
+        </button>
+      </form>
+      <button
+        type="button"
+        className="danger"
+        onClick={() => {
+          const reason = window.prompt("Reason for closing this incident?");
+          if (reason?.trim())
+            void append({
+              type: "incident.closed",
+              payload: { reason: reason.trim() },
+            });
+        }}
+      >
+        Close incident
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

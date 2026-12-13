@@ -2,7 +2,7 @@ import * as Cesium from "cesium";
 import type { CoordinationSnapshot } from "@recovery-console/core/coordination";
 import type { Coordinates } from "@recovery-console/core/model";
 import { validUnitPosition } from "@recovery-console/core/unitPosition";
-import { screenDirectionRotation } from "./direction";
+import { alignHeadingArrow } from "./direction";
 import { degreePosition, marker } from "./style";
 
 export const VEHICLE_ENTITY_ID = "vehicle";
@@ -93,26 +93,7 @@ export class MarkerLayer {
       entity: Cesium.Entity | null | undefined,
       coordinates: Coordinates,
       headingDegrees: number,
-    ) => {
-      if (!entity?.show || !entity.billboard?.show?.getValue()) return;
-      const angle = screenDirectionRotation(
-        viewer,
-        coordinates,
-        headingDegrees,
-      );
-      if (angle === null) return;
-      const previous = entity.billboard.rotation?.getValue(
-        viewer.clock.currentTime,
-      );
-      if (
-        previous === undefined ||
-        Math.abs(
-          Math.atan2(Math.sin(angle - previous), Math.cos(angle - previous)),
-        ) > 0.01
-      ) {
-        entity.billboard.rotation = new Cesium.ConstantProperty(angle);
-      }
-    };
+    ) => alignHeadingArrow(viewer, entity, coordinates, headingDegrees);
     rotate(
       this.vehicle,
       snapshot.lastConfirmedReport.coordinates,

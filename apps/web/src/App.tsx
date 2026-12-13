@@ -858,7 +858,10 @@ export function App() {
             ACTIVE INCIDENT <span>01</span>
           </div>
           <h1>Vehicle recovery</h1>
-          <p className="muted intro">Training scenario · synthetic telemetry</p>
+          <p className="muted intro">
+            Training scenario · synthetic telemetry ·{" "}
+            <a href="/live">Live incidents</a>
+          </p>
           <section className="vehicle-card">
             <div className="eyebrow">
               <span className="target-dot" /> VEHICLE OF INTEREST

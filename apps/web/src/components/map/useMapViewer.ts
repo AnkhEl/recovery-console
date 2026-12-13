@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as Cesium from "cesium";
-import type { CoordinationSnapshot } from "@recovery-console/core/coordination";
-import { validUnitPosition } from "@recovery-console/core/unitPosition";
-import { VEHICLE_ENTITY_ID, type MarkerLayer } from "./markers";
+import type { Coordinates } from "@recovery-console/core/model";
+import { VEHICLE_ENTITY_ID } from "./markers";
 import { fitDestination, imageryCredit } from "./style";
 
 type DebugMapElement = HTMLDivElement & { __recoveryViewer?: Cesium.Viewer };
+
+/** The marker layer a viewer needs: created per viewer, and told what was picked. */
+export type ViewerMarkers = {
+  attach: (viewer: Cesium.Viewer) => void;
+  isUnit: (entityId: string) => boolean;
+};
 
 export type MapPickHandlers = {
   onSelectUnit: (unitId: string) => void;
@@ -20,13 +25,20 @@ export type MapPickHandlers = {
 export function useMapViewer({
   host,
   markers,
-  latestSnapshot,
+  initialFocus,
+  credits,
+  onPreRender,
   pickHandlers,
   onUnavailable,
 }: {
   host: RefObject<HTMLDivElement | null>;
-  markers: MarkerLayer;
-  latestSnapshot: RefObject<CoordinationSnapshot>;
+  markers: ViewerMarkers;
+  /** Positions to fit in the first view; read once when the viewer is created. */
+  initialFocus: () => Coordinates[];
+  /** Attribution for data drawn on the map; imagery credits come with tiles. */
+  credits: string[];
+  /** Runs before each frame, e.g. to keep heading arrows aligned on screen. */
+  onPreRender?: RefObject<() => void>;
   pickHandlers: RefObject<MapPickHandlers>;
   onUnavailable: () => void;
 }) {
@@ -59,15 +71,11 @@ export function useMapViewer({
         maximumRenderTimeChange: Infinity,
       });
       viewerRef.current = viewer;
-      const initial = latestSnapshot.current;
+      const focus = initialFocus();
       viewer.camera.setView({
-        destination: fitDestination([
-          initial.lastConfirmedReport.coordinates,
-          ...initial.units.flatMap((unit) => {
-            const coordinates = validUnitPosition(unit);
-            return coordinates ? [coordinates] : [];
-          }),
-        ]),
+        destination: fitDestination(
+          focus.length ? focus : [[28.0473, -26.1076]],
+        ),
         orientation: { heading: 0, pitch: -Math.PI / 2, roll: 0 },
       });
       viewer.scene.backgroundColor = Cesium.Color.fromCssColorString("#162230");
@@ -79,16 +87,8 @@ export function useMapViewer({
       controller.inertiaSpin = 0;
       controller.inertiaTranslate = 0;
       controller.inertiaZoom = 0;
-      viewer.creditDisplay.addStaticCredit(
-        imageryCredit(
-          'Road graph © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · traffic and movement simulated',
-        ),
-      );
-      viewer.creditDisplay.addStaticCredit(
-        imageryCredit(
-          'Mapped building footprints © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · incomplete coverage',
-        ),
-      );
+      for (const credit of credits)
+        viewer.creditDisplay.addStaticCredit(imageryCredit(credit));
       markers.attach(viewer);
       viewer.screenSpaceEventHandler.setInputAction(
         (click: Cesium.ScreenSpaceEventHandler.PositionedEvent) => {
@@ -117,7 +117,7 @@ export function useMapViewer({
         );
       }
       removeDirectionListener = viewer.scene.preRender.addEventListener(() =>
-        markers.updateHeadings(latestSnapshot.current),
+        onPreRender?.current(),
       );
       if (import.meta.env.DEV) hostElement.__recoveryViewer = viewer;
       setReady(true);
