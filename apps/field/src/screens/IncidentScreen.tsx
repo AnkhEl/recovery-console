@@ -1,6 +1,7 @@
 // One incident, as the crew member's unit sees it: their order first, then
 // the vehicle's last confirmed report, position sharing, and sightings.
 import { useEffect, useMemo, useState } from "react";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
 import {
   ActivityIndicator,
   Linking,
@@ -85,6 +86,16 @@ export function IncidentScreen({
     guard,
   });
   const me = sharingState.position;
+
+  // Keep the screen on while working an open incident.
+  useEffect(() => {
+    if (!open) return;
+    const tag = `incident-${incidentId}`;
+    activateKeepAwakeAsync(tag).catch(() => undefined);
+    return () => {
+      deactivateKeepAwake(tag).catch(() => undefined);
+    };
+  }, [open, incidentId]);
 
   const act = async (work: () => Promise<unknown>) => {
     setBusy(true);
@@ -356,7 +367,11 @@ export function IncidentScreen({
           />
         </View>
         <Text style={styles.footnote}>
-          Shared while this screen is open, in this version.
+          {sharing && open
+            ? sharingState.background
+              ? `Keeps sharing with the screen locked, every ${sharingState.intervalSeconds} s, until the incident closes or your shift ends.`
+              : `Shared every ${sharingState.intervalSeconds} s while the app is open.`
+            : "Your position is shared only while an incident is open."}
         </Text>
         {sharingState.error ? (
           <ErrorBanner message={sharingState.error} />

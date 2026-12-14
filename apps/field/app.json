@@ -8,21 +8,34 @@
     "backgroundColor": "#0c1421",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "app.recoveryconsole.field",
       "infoPlist": {
-        "NSLocationWhenInUseUsageDescription": "Your unit's position is shared with your control room while you are on shift and an incident is open."
+        "NSLocationWhenInUseUsageDescription": "Your unit's position is shared with your control room while you are on shift and an incident is open.",
+        "UIBackgroundModes": ["location"]
       }
     },
     "android": {
-      "permissions": ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"]
+      "package": "app.recoveryconsole.field",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ]
     },
     "plugins": [
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Your unit's position is shared with your control room while you are on shift and an incident is open."
+          "locationWhenInUsePermission": "Your unit's position is shared with your control room while you are on shift and an incident is open.",
+          "locationAlwaysAndWhenInUsePermission": "While an incident is open, your unit's position keeps reaching the control room with the screen locked. Sharing stops when the incident closes or your shift ends.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-dev-client"
     ]
   }
 }

@@ -56,7 +56,7 @@ HOST=0.0.0.0 npm run server                                        # incident se
 EXPO_PUBLIC_SERVER_URL=http://<your PC's Wi-Fi IP>:4000 npm run field   # shows a QR code
 ```
 
-Scan the QR code with the phone's camera (iPhone) or with Expo Go (Android). Find the PC's Wi-Fi IP with `ipconfig` in Windows. `HOST=0.0.0.0` exposes the development server to your local network: use it only on a network you trust. In this version the app shares the position only while its incident screen is open; sharing in the background needs an installable build (Expo EAS), planned before a pilot.
+Scan the QR code with the phone's camera (iPhone) or with Expo Go (Android). Find the PC's Wi-Fi IP with `ipconfig` in Windows. `HOST=0.0.0.0` exposes the development server to your local network: use it only on a network you trust. Expo Go shares the position only while the app is open (press `s` in the terminal to switch the bundler to Expo Go mode). The installable development build keeps sharing with the screen locked, holds reports while there is no signal, and keeps the screen on during an incident: see [docs/field-app-android.md](docs/field-app-android.md) for the Android emulator and build steps.
 
 ### WSL with Windows Chrome
 
